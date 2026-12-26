@@ -17,10 +17,12 @@ const DEVICES = [
   device("gone", "cy@x.org", "https://fcm.googleapis.com/gone", true),
   device("bad", "eve@x.org", "https://push.apple.com.evil.example/x", true),
 ];
-async function call(body, { auth = `Bearer ${token}`, member = true, method = "POST" } = {}) {
+const online = (email, at = new Date().toISOString(), away = false) => ({ name: `a/presence/${email}`, fields: { at: { timestampValue: at }, away: { booleanValue: away } } });
+async function call(body, { auth = `Bearer ${token}`, member = true, method = "POST", here = [] } = {}) {
   const log = [];
   globalThis.fetch = async (u, o = {}) => {
     log.push(`${o.method || "GET"} ${u}`);
+    if (String(u).includes("/presence")) return new Response(JSON.stringify({ documents: here }), { status: member ? 200 : 403 });
     if (String(u).includes("firestore")) return o.method === "DELETE" ? new Response("{}") : new Response(JSON.stringify({ documents: DEVICES }), { status: member ? 200 : 403 });
     return new Response("", { status: String(u).endsWith("/gone") ? 410 : 201 });
   };
@@ -33,6 +35,11 @@ test("new songs reach everyone but the sender, and never an unknown server", asy
   assert.deepEqual(await res.json(), { sent: 2, of: 3 });
   assert.ok(log.some((l) => l.startsWith("DELETE") && l.endsWith("/devices/gone")));
   assert.equal(res.headers.get("Access-Control-Allow-Origin"), "https://team.github.io");
+});
+test("a change made while 3+ people are online reaches everyone but the sender", async () => assert.deepEqual((await call({ kind: "crowd", title: "x", day: "2027-01-03" })).pushed.sort(), ["ada", "bo", "gone"]));
+test("people with the app open get no push: they see it in the app", async () => {
+  const here = [online("ada@x.org"), online("bo@x.org", new Date(Date.now() - 600000).toISOString()), online("cy@x.org", new Date().toISOString(), true)];
+  assert.deepEqual((await call({ kind: "ready", title: "x", day: "2027-01-03" }, { here })).pushed.sort(), ["bo", "gone"]);
 });
 test("a finished set reaches everyone but the sender", async () => assert.deepEqual((await call({ kind: "ready", title: "x", day: "2027-01-03" })).pushed.sort(), ["ada", "bo", "gone"]));
 test("other changes reach only people who asked for them", async () => assert.deepEqual((await call({ kind: "changes", title: "x" })).pushed.sort(), ["bo", "gone"]));

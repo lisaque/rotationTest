@@ -86,7 +86,7 @@ function choose(day) {
     watching = from + to;
     stopEntries();
     S.entries = []; S.loaded = false;
-    stopEntries = store.watchEntries(from, to, (list) => { S.entries = list.map((e) => ({ ...e, singerKey: m.parseKey(e.singerKey) })); S.loaded = true; draw(); findMissingKeys(); watchFinished(from, to); }, lost) || (() => {});
+    stopEntries = store.watchEntries(from, to, (list) => { S.entries = list.map((e) => ({ ...e, singerKey: m.parseKey(e.singerKey) })); S.loaded = true; liveEntries(from + to, S.entries); draw(); findMissingKeys(); watchFinished(from, to); }, lost) || (() => {});
   }
   draw();
   drawPick();
@@ -318,10 +318,12 @@ function watchFinished(from, to) {
       continue;
     }
     if (!now) { if (rows.length) notify.notReady(day); continue; }
+    // Someone else just finished it: people with the app open hear it here, everyone else by push.
+    if (before === false && !justMine) live(`All keys are known for ${dayName(day)}`);
     // Your own change shows up at once, so an older one means someone else finished the set and tells the team.
     const mine = before === false && justMine;
     if ((!mine && !notify.isReady(day)) || day < m.iso(new Date())) continue;
-    notify.ready(day, { title: `All keys are set for ${dayName(day)}`, body: rows.map((e) => `${songOf(e).title} in ${e.singerKey}${e.singer ? ` (${e.singer.replace(/@.*/, "")})` : ""}`).join(", ") });
+    notify.ready(day, { title: `All keys were added for ${dayName(day)}`, body: rows.map((e) => `${songOf(e).title} in ${e.singerKey}${e.singer ? ` (${e.singer.replace(/@.*/, "")})` : ""}`).join(", ") });
   }
 }
 
@@ -1058,6 +1060,74 @@ function confirmEmail(me) {
       h("button", { type: "button", class: "plain", onclick: () => store.resendConfirmation().then(() => (note.textContent = "Sent again."), () => (note.textContent = "Wait a few minutes before asking again.")) }, "Send it again"), out()), note));
 }
 
+/* ---------- live messages while the app is open ---------- */
+// Everything that changes in the shared list shows up here: someone else's keys and song changes,
+// and original keys the app finds. Your own changes don't, as you've just made them.
+let liveQueue = [];
+let liveTimer;
+function live(text) {
+  liveQueue.push(text);
+  clearTimeout(liveTimer);
+  liveTimer = setTimeout(() => {
+    const shown = liveQueue.slice(0, 3).join(" · ");
+    toast(liveQueue.length > 3 ? `${shown} · and ${liveQueue.length - 3} more` : shown);
+    liveQueue = [];
+  }, 400);
+}
+const byOther = (x) => x.by && x.by !== S.me?.name;
+let seenEntries = null; // id → entry, from the last update of the same months
+let seenRange = "";
+function liveEntries(range, list) {
+  const now = new Map(list.map((e) => [e.id, e]));
+  if (seenEntries && seenRange === range) {
+    const title = (e) => songOf(e).title;
+    for (const e of list) {
+      const was = seenEntries.get(e.id);
+      if (!was) { if (byOther(e)) live(`${e.by} added ${title(e)} to ${dayName(e.date)}`); continue; }
+      if (!byOther(e)) continue;
+      if (was.singerKey !== e.singerKey) live(e.singerKey ? `${e.singer || e.by} will sing ${title(e)} in ${e.singerKey}` : `${e.by} cleared the key for ${title(e)}`);
+      else if (was.order !== e.order) live(`${e.by} changed the song order for ${dayName(e.date)}`);
+    }
+    for (const [id, was] of seenEntries) if (!now.has(id) && Date.now() - (edited.get(was.date) || 0) > 2000) live(`${title(was)} was removed from ${dayName(was.date)}`);
+  }
+  seenEntries = now; seenRange = range;
+}
+let seenSongs = null;
+function liveSongs(songs) {
+  if (seenSongs) for (const [id, s] of songs) {
+    const was = seenSongs.get(id);
+    if (!was || !s.originalKey || was.originalKey === s.originalKey) continue;
+    if (s.keyState === "checked") { if (byOther(s)) live(`${s.keyBy || s.by} set the original key of ${s.title}: ${s.originalKey}`); }
+    else live(`Original key found for ${s.title}: ${s.originalKey}`);
+  }
+  seenSongs = new Map([...songs].map(([id, s]) => [id, { originalKey: s.originalKey }]));
+}
+
+/* ---------- who has the app open ---------- */
+// Each open app says so every minute; a line older than 2½ minutes counts as gone.
+let presenceTimer;
+let stopPresence = () => {};
+let presence = [];
+function countOnline() {
+  const n = presence.filter((p) => !p.away && Date.now() - p.at < 150000).length;
+  notify.setOnline(n);
+  $("online").textContent = shared && n > 1 ? `\u25cf ${n} online` : "";
+  $("online").title = n >= 3 ? "3 or more people are here, so every change is sent to the whole team" : "";
+}
+function startPresence() {
+  stopPresenceNow();
+  if (!shared) return;
+  const beat = () => { if (!document.hidden) store.putPresence(false).catch(() => {}); };
+  beat();
+  presenceTimer = setInterval(() => { beat(); countOnline(); }, 60000);
+  stopPresence = store.watchPresence((list) => { presence = list; countOnline(); }, () => {}) || (() => {});
+}
+function stopPresenceNow() { clearInterval(presenceTimer); stopPresence(); stopPresence = () => {}; presence = []; }
+document.addEventListener("visibilitychange", () => {
+  if (!shared || !S.me?.member) return;
+  store.putPresence(document.hidden).catch(() => {});
+});
+
 /* ---------- size on phones ---------- */
 // The page is drawn smaller or larger by the phone itself (see the script in index.html), so the
 // layout, dragging and everything else work as usual. Choosing a size reloads the page.
@@ -1096,13 +1166,13 @@ function gate(title, text, button) {
   $("app").hidden = true; $("gate").hidden = false;
   $("gate").replaceChildren(h("h1", {}, title), h("p", {}, text), button || "");
 }
-const out = () => h("button", { type: "button", class: "plain", onclick: async () => { notify.flush(); if (notify.on) await notify.turnOff().catch(() => {}); store.signOut(); } }, "Sign out");
+const out = () => h("button", { type: "button", class: "plain", onclick: async () => { notify.flush(); await store.putPresence(true).catch(() => {}); if (notify.on) await notify.turnOff().catch(() => {}); store.signOut(); } }, "Sign out");
 let stopSongs = () => {};
 $("mode").textContent = shared ? "Shared with the worship team." : "Trial mode: songs are saved on this device only, and nobody else can see them yet.";
 gate("Sunday set", "Loading…");
 store.onUser(async (me) => {
   S.me = me;
-  stopSongs(); stopEntries(); stopMost(); watching = "";
+  stopSongs(); stopEntries(); stopMost(); stopPresenceNow(); watching = ""; seenEntries = null; seenSongs = null;
   $("who").replaceChildren(...(shared && me ? [me.name, out()] : []));
   if (!me) return gate("Songs for Sunday", "For the Solid Rock worship team. Sign in with the email the SRFM worship team added for you.", h("div", { class: "stack", style: "width:100%;justify-items:start" },
     h("button", { type: "button", class: "gold", onclick: () => store.signIn().catch((e) => { if (!/popup-closed|cancelled/.test(e.code)) toast(TROUBLE[e.code] || "Sign-in didn’t work. Use an email and password instead."); }) }, "Sign in with Google"), signInForm()));
@@ -1113,8 +1183,9 @@ store.onUser(async (me) => {
   store.lookupKey().then((k) => (S.getSongKey = k)).catch(() => {});
   drawPhone();
   drawAsk();
+  startPresence();
   notify.refresh().catch((e) => console.warn(e));
-  stopSongs = store.watchSongs((songs) => { songs.forEach(byTheOne); S.songs = songs; if (S.day) draw(); if (S.view === "most") drawMost(); findMissingKeys(); }, lost) || (() => {});
+  stopSongs = store.watchSongs((songs) => { songs.forEach(byTheOne); liveSongs(songs); S.songs = songs; if (S.day) draw(); if (S.view === "most") drawMost(); findMissingKeys(); }, lost) || (() => {});
   const asked = location.hash.slice(1);
   choose(/^\d{4}-\d{2}-\d{2}$/.test(asked) && !isNaN(m.fromIso(asked)) ? asked : m.iso(m.sundayOf(new Date())));
   if (asked === "most-sung") openMost();

@@ -65,14 +65,18 @@ export async function test() {
   return send({ kind: "test", device: await deviceId(sub.endpoint), title: "Notifications work", body: "You’ll hear about new songs here." });
 }
 
-/* Small changes are gathered, so setting three keys sends one message, not three. */
+/* Small changes are gathered, so setting three keys sends one message, not three.
+   A change made while 3 or more people have the app open goes to everyone, whatever they chose. */
 const WAIT = 30000;
 const gathered = new Map(); // day → Map(what → line)
 let timer;
+let online = 0;
+export const setOnline = (n) => (online = n);
+export const crowd = () => online >= 3;
 export function change(day, dayName, what, line) {
   if (!on) return;
-  const g = gathered.get(day) || { dayName, lines: new Map() };
-  if (line) g.lines.set(what, line); else g.lines.delete(what);
+  const g = gathered.get(day) || { dayName, lines: new Map(), crowd: false };
+  if (line) { g.lines.set(what, line); if (crowd()) g.crowd = true; } else g.lines.delete(what);
   gathered.set(day, g);
   clearTimeout(timer);
   timer = setTimeout(flush, WAIT);
@@ -95,7 +99,7 @@ export function flush() {
     send({ kind: "ready", day, ...message }).catch((e) => console.warn(e));
   }
   finished.clear();
-  for (const [day, g] of gathered) if (g.lines.size) send({ kind: "changes", day, title: `Changes for ${g.dayName}`, body: [...g.lines.values()].join(". ") }).catch((e) => console.warn(e));
+  for (const [day, g] of gathered) if (g.lines.size) send({ kind: g.crowd ? "crowd" : "changes", day, title: `Changes for ${g.dayName}`, body: [...g.lines.values()].join(". ") }).catch((e) => console.warn(e));
   gathered.clear();
 }
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") flush(); });

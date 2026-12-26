@@ -4,6 +4,7 @@
 //   entries/{id}      one song on one Sunday: date, order, singer, singerKey
 //   members/{email}   who may use the app (edited in the Firebase console only)
 //   devices/{id}      where a phone or browser receives notifications
+//   presence/{email}  who has the app open right now: { at, away }
 //   settings/lookup   { getSongKey } optional GetSongBPM key, kept out of the public code
 import { firebaseConfig } from "./config.js";
 
@@ -57,6 +58,10 @@ async function cloud() {
         (s) => cb(s.docs.map((d) => ({ ...d.data(), id: d.id }))), fail),
     watchSongs: (cb, fail) =>
       fb.onSnapshot(fb.collection(db, "songs"), (s) => cb(new Map(s.docs.map((d) => [d.id, { ...d.data(), videoId: d.id }]))), fail),
+    /** "I have the app open" (or, with away, "not any more"). */
+    putPresence: (away) => fb.setDoc(ref("presence", auth.currentUser.email.toLowerCase()), { name: auth.currentUser.displayName || "", at: fb.serverTimestamp(), away: !!away }),
+    watchPresence: (cb, fail) =>
+      fb.onSnapshot(fb.collection(db, "presence"), (s) => cb(s.docs.map((d) => { const x = d.data({ serverTimestamps: "estimate" }); return { email: d.id, away: !!x.away, at: x.at?.toMillis?.() || 0 }; })), fail),
     newId: () => fb.doc(fb.collection(db, "entries")).id,
     putEntry: (id, data) => fb.setDoc(ref("entries", id), { ...clean(data), ...stamp() }, { merge: true }),
     removeEntry: (id) => fb.deleteDoc(ref("entries", id)),
@@ -92,6 +97,8 @@ function device() {
     watchEntries: (from, to, cb) =>
       watch(() => cb(Object.entries(data.entries).map(([id, e]) => ({ ...e, id })).filter((e) => e.date >= from && e.date <= to))),
     watchSongs: (cb) => watch(() => cb(new Map(Object.entries(data.songs).map(([id, s]) => [id, { ...s, videoId: id }])))),
+    putPresence: async () => {},
+    watchPresence: (cb) => { cb([]); return () => {}; },
     newId: () => crypto.randomUUID(),
     putEntry: (id, d) => { data.entries[id] = merge(data.entries[id], d); return save(); },
     removeEntry: (id) => { delete data.entries[id]; return save(); },

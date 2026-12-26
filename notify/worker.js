@@ -67,15 +67,23 @@ export default {
     if (msg.kind === "ready" && note.day) note.tag = `ready-${note.day}`; // two at once show as one
     if (!note.title) return answer(400, { error: "No title" });
 
-    const base = `https://firestore.googleapis.com/v1/projects/${env.FIREBASE_PROJECT}/databases/(default)/documents/devices`;
+    const root = `https://firestore.googleapis.com/v1/projects/${env.FIREBASE_PROJECT}/databases/(default)/documents`;
+    const base = `${root}/devices`;
     const signedIn = { Authorization: `Bearer ${token}` };
     const list = await fetch(`${base}?pageSize=300`, { headers: signedIn });
     if (!list.ok) return answer(403, { error: "Members only" });
 
     const me = emailOf(token); // Firestore has just accepted this token, so its email is genuine
+    // People who have the app open see the change there, so they get no push. A line older than 2½ minutes is gone.
+    const here = new Set();
+    if (msg.kind !== "test") {
+      const seen = await fetch(`${root}/presence?pageSize=300`, { headers: signedIn }).then((r) => (r.ok ? r.json() : {})).catch(() => ({}));
+      for (const p of seen.documents || [])
+        if (!p.fields?.away?.booleanValue && Date.now() - Date.parse(p.fields?.at?.timestampValue || 0) < 150000) here.add(p.name.split("/").pop());
+    }
     const devices = ((await list.json()).documents || [])
       .map((d) => ({ id: d.name.split("/").pop(), email: d.fields?.email?.stringValue, all: d.fields?.all?.booleanValue === true, endpoint: d.fields?.endpoint?.stringValue || "", p256dh: d.fields?.p256dh?.stringValue || "", auth: d.fields?.auth?.stringValue || "" }))
-      .filter((d) => (msg.kind === "test" ? d.id === msg.device && d.email === me : d.email !== me && (d.all || msg.kind === "songs" || msg.kind === "ready")))
+      .filter((d) => (msg.kind === "test" ? d.id === msg.device && d.email === me : d.email !== me && !here.has(d.email) && (d.all || msg.kind === "songs" || msg.kind === "ready" || msg.kind === "crowd")))
       .filter((d) => { try { const u = new URL(d.endpoint); return u.protocol === "https:" && PUSH_HOSTS.some((h) => h.test(u.hostname)); } catch { return false; } })
       .slice(0, MOST);
 

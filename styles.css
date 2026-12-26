@@ -43,6 +43,9 @@ label { font-weight: 700; }
 .mark { font-family: Cinzel, Georgia, serif; font-size: 19px; }
 .mark span { font-weight: 600; margin-right: 6px; }
 #who { display: flex; align-items: center; gap: 4px; font-size: 15px; color: var(--soft); }
+.top-right { display: flex; align-items: center; gap: 12px; }
+.online { font-size: 14px; font-weight: 700; color: var(--gold-ink); white-space: nowrap; }
+.online:empty { display: none; }
 
 .gate { max-width: 30rem; margin: 12vh auto; padding: 0 20px; display: grid; gap: 16px; justify-items: start; }
 .gate h1 { font: 600 32px/1.2 Cinzel, Georgia, serif; }

@@ -42,6 +42,12 @@ service cloud.firestore {
         && request.resource.data.endpoint.size() < 1000
         && request.resource.data.all is bool;
     }
+    // Who has the app open: each person writes only their own line.
+    match /presence/{address} {
+      allow read: if member();
+      allow write: if member() && address == email()
+        && request.resource.data.keys().hasOnly(["name", "at", "away"]);
+    }
     // Everything else stays closed.
   }
 }

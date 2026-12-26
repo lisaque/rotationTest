@@ -21,6 +21,8 @@ The first time you open the app it asks whether you want to hear when Sunday's l
 
 You don't get messages about your own changes, or about services that are over. Small changes are gathered for about 30 seconds and sent as one message. When someone sets the last missing singer's key, everyone gets **All keys are set** with the full list. That needs at least 3 songs, or songs added from a playlist. Keys the app finds by itself don't count: only singer's keys set by a person. If a song is added later, it's sent again once that song has a key. If someone removes every song from a day, everyone gets **The set was cleared**. Tapping a message opens that day.
 
+While the app is open, changes by others show up inside it straight away: keys set or changed, original keys found, and songs added, removed or moved. People with the app open don't get a push as well, because they've already seen it. When 3 or more people have the app open at once, as in a rehearsal, every change is pushed to everyone else, whatever they chose. The top of the app shows how many are online.
+
 ## Plan a service
 
 1. **Pick the day.** The app opens on the coming Sunday. Tap any other date for a midweek or special service.
