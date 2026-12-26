@@ -215,7 +215,7 @@ async function openBatch(list, rows) {
     if (!rows.length) p.error = "YouTube didn’t open this playlist. Set it to public or unlisted, or copy the whole playlist page and paste it above.";
     else {
       const there = new Set(ofDay(p.day).map((e) => e.videoId));
-      p.rows = rows.map((r) => ({ ...r, there: there.has(r.id), known: S.songs.has(r.id), on: rows.length <= 10 && !there.has(r.id) }));
+      p.rows = rows.map((r) => ({ ...r, there: there.has(r.id), known: S.songs.has(r.id), on: !there.has(r.id) }));
     }
   } catch { p.error = "YouTube didn’t answer. Check the connection and try the link again."; }
   if (S.pick !== p) return;
