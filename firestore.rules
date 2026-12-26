@@ -33,6 +33,15 @@ service cloud.firestore {
         && request.resource.data.videoId.matches('[A-Za-z0-9_-]{11}')
         && request.resource.data.order is number;
     }
+    // Where notifications go. Members can read and tidy these, but only register their own.
+    match /devices/{id} {
+      allow read, delete: if member();
+      allow create, update: if member()
+        && request.resource.data.email == email()
+        && request.resource.data.endpoint is string
+        && request.resource.data.endpoint.size() < 1000
+        && request.resource.data.all is bool;
+    }
     // Everything else stays closed.
   }
 }

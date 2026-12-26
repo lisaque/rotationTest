@@ -5,6 +5,22 @@ A shared setlist planner for the Solid Rock worship team. It keeps each service'
 - **App:** https://lisaque.github.io/rotationTest/
 - **First-time setup:** see `README.md`
 
+## Put it on your phone
+
+- **iPhone:** open the link in Safari, tap **Share**, then **Add to Home Screen**. Open the app from its new icon and sign in there.
+- **Android:** open the link in Chrome and tap **Install Sunday set**, or **Install app** in the menu.
+
+Then press **Turn on notifications** at the bottom of the app, and **Send me a test** to check.
+
+**What you'll hear about**
+
+| Setting | Messages |
+|---|---|
+| New songs only | Someone adds one or more songs |
+| New songs and other changes | Also changed keys and singers, a new order, and removed songs |
+
+You don't get messages about your own changes, or about services that are over. Small changes are gathered for about 30 seconds and sent as one message. Tapping a message opens that day.
+
 ## Plan a service
 
 1. **Pick the day.** The app opens on the coming Sunday. Tap any other date for a midweek or special service.
@@ -58,7 +74,7 @@ This file is public on GitHub, so use roles or first names only. Never add passw
 
 In the Firebase console, open **Firestore > Data > members**.
 
-- **Add:** create a document whose ID is the person's Google email in lower case. It needs no fields.
+- **Add:** create a document whose ID is the person's email in lower case. It needs no fields.
 - **Remove:** delete that document.
 
 ## Change the app
@@ -74,7 +90,10 @@ In the Firebase console, open **Firestore > Data > members**.
 | `music.js` | Dates, links, song matching and keys |
 | `lookup.js` | Requests to YouTube, Apple Music, Deezer, LRCLIB and GetSongBPM |
 | `youtube.js` | Reads playlists |
-| `store.js` | Saves and loads the shared data |
+| `store.js` | Saves and loads the shared data, and signs people in |
+| `notify.js` | Installing and notifications in the app |
+| `sw.js` | Shows notifications while the app is closed |
+| `notify/worker.js` | Sends the notifications. Runs on Cloudflare |
 | `firestore.rules` | Who may read and change it |
 | `config.js` | Firebase settings |
 | `styles.css` | Colours and layout |
@@ -83,7 +102,8 @@ In the Firebase console, open **Firestore > Data > members**.
 
 - Never guess a key, title or lyric. Anything unconfirmed must say so.
 - Never open up `firestore.rules` to people who aren't members.
-- Changing `firestore.rules` on GitHub does nothing by itself. Publish it in the Firebase console too.
+- Changing `firestore.rules` or `notify/worker.js` on GitHub does nothing by itself. Update them in Firebase and Cloudflare too.
+- Never put the private notification key on GitHub.
 - Keep the GetSongBPM link at the bottom of the page if its key is used.
 
 ## If something goes wrong
@@ -92,7 +112,10 @@ In the Firebase console, open **Firestore > Data > members**.
 |---|---|
 | "Trial mode" at the bottom of the page | Firebase isn't connected, so songs are saved on that device only. See `README.md`, part 2 |
 | "Not on the list yet" | Ask an admin to add the email shown |
-| Sign-in window doesn't open | Allow pop-ups for the page |
+| Sign-in window doesn't open | Allow pop-ups, or use an email and password |
+| No notifications on an iPhone | Open the app from its home screen icon, not in Safari, and turn them on there |
+| Notifications are blocked | Allow them for Sunday set in the phone's settings, then reopen the app |
+| The test didn't go through | An admin should check the Worker's four settings. See `README.md`, part 3 |
 | "YouTube didn't return a title" | The video may be private or deleted. Type the song in |
 | "Playlist not opened" | Set the playlist to public or unlisted |
 | "The lyrics service didn't answer" | Press **Try again** |

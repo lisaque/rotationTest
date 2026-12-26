@@ -2,6 +2,7 @@ import * as m from "./music.js";
 import * as look from "./lookup.js";
 import { shared, store } from "./store.js";
 import { playlistVideos } from "./youtube.js";
+import * as notify from "./notify.js";
 
 const $ = (id) => document.getElementById(id);
 /** Small element builder. Text always goes in as text, never as HTML. */
@@ -150,7 +151,7 @@ async function addOne(id) {
   const day = S.day;
   S.pick = null; drawPick();
   $("link").value = "";
-  if (S.songs.has(id)) { say(""); return addEntry(id); }
+  if (S.songs.has(id)) { say(""); if (await addEntry(id, day)) tellNew(day, [id]); return; }
   say("Reading the video…");
   const info = await look.video(id);
   if (!info) {
@@ -162,7 +163,7 @@ async function addOne(id) {
   const known = await saveNew(id, info);
   if (!known) return;
   say("");
-  await addEntry(id, day);
+  if (await addEntry(id, day)) tellNew(day, [id]);
   for (const part of ["lyrics", "links", "key"]) find(id, part);
 }
 /** Names the song and saves it. Returns false if saving failed. */
@@ -255,7 +256,7 @@ async function addBatch(p, chosen) {
   S.pick = null; drawPick();
   $("link").value = "";
   let order = Math.max(0, ...ofDay(p.day).map((e) => e.order));
-  let added = 0;
+  const added = [];
   // One after another: the free catalogues allow only so many questions a minute.
   for (const [i, r] of chosen.entries()) {
     say(`Adding ${i + 1} of ${chosen.length}…`);
@@ -266,13 +267,25 @@ async function addBatch(p, chosen) {
       if (!(await saveNew(r.id, info))) break;
     }
     if (!(await save(() => store.putEntry(store.newId(), { date: p.day, videoId: r.id, order: ++order, singer: "", singerKey: null })))) break;
-    added++;
+    added.push(r.id);
     if (fresh) await Promise.all(["lyrics", "links", "key"].map((part) => find(r.id, part)));
   }
-  const missing = chosen.length - added;
-  say(missing ? `Added ${added}. ${missing} couldn’t be added; try ${missing === 1 ? "it" : "them"} again one by one.` : "", !!missing);
-  if (added) toast(`Added ${added} song${added === 1 ? "" : "s"}`);
+  const missing = chosen.length - added.length;
+  say(missing ? `Added ${added.length}. ${missing} couldn’t be added; try ${missing === 1 ? "it" : "them"} again one by one.` : "", !!missing);
+  if (added.length) toast(`Added ${added.length} song${added.length === 1 ? "" : "s"}`);
+  tellNew(p.day, added);
 }
+
+/* ---------- telling the team ---------- */
+const dayName = (day) => `${weekday(m.fromIso(day))} ${m.fromIso(day).toLocaleDateString("en-GB", { day: "numeric", month: "long" })}`;
+function tellNew(day, ids) {
+  if (!ids.length || day < m.iso(new Date())) return; // nobody needs a message about a past service
+  const names = ids.map((id) => S.songs.get(id)?.title).filter(Boolean);
+  const more = names.length > 4 ? ` and ${names.length - 4} more` : "";
+  notify.send({ kind: "songs", day, title: `${ids.length === 1 ? "New song" : `${ids.length} new songs`} for ${dayName(day)}`, body: names.slice(0, 4).join(", ") + more })
+    .catch((e) => { console.warn(e); toast("Saved, but the team couldn’t be notified."); });
+}
+const tellChange = (day, what, line) => { if (day >= m.iso(new Date())) notify.change(day, dayName(day), what, line); };
 
 /* ---------- correcting a song ---------- */
 function changeSong(id) {
@@ -333,14 +346,14 @@ async function confirmSong(p, r) {
   if (!(await keepSong(p.id, r, more))) return;
   S.pick = null; drawPick(); say("");
   delete S.versions[p.id];
-  if (!p.change) await addEntry(p.id, p.day);
+  if (!p.change && (await addEntry(p.id, p.day))) tellNew(p.day, [p.id]);
   for (const part of ["lyrics", "links", "key"]) if (part !== "lyrics" || !more.lyrics) find(p.id, part);
 }
 async function addEntry(videoId, day = S.day) {
   const id = store.newId();
   const order = Math.max(0, ...ofDay(day).map((e) => e.order)) + 1;
   if (day === S.day) S.open = id;
-  await save(() => store.putEntry(id, { date: day, videoId, order, singer: "", singerKey: null }));
+  return save(() => store.putEntry(id, { date: day, videoId, order, singer: "", singerKey: null }));
 }
 
 /* ---------- lookups for a confirmed song ---------- */
@@ -445,9 +458,13 @@ function play(key) {
 function detail(e, song) {
   const id = e.videoId;
   const put = (data) => save(() => store.putSong(id, { title: song.title, ...data }));
-  const setOriginal = (key) => put({ originalKey: key, keyState: key ? "checked" : null, keyBy: key ? S.me.name || null : null, keyUrl: null });
+  const setOriginal = (key) => {
+    if (key) tellChange(e.date, `ok${id}`, `${song.title}: original key ${key}`);
+    return put({ originalKey: key, keyState: key ? "checked" : null, keyBy: key ? S.me.name || null : null, keyUrl: null });
+  };
   const setSinger = (singer, singerKey) => {
     save(() => store.putEntry(e.id, { singer, singerKey }));
+    if (singer || singerKey) tellChange(e.date, `s${e.id}`, `${song.title}: ${[singer, singerKey && `in ${singerKey}`].filter(Boolean).join(" ")}`);
     if (singer && singerKey) put({ lastKeys: { [singer]: singerKey } });
   };
   const mode = song.originalKey ? (m.isMinor(song.originalKey) ? "minor" : "major") : null;
@@ -561,6 +578,7 @@ function moves(e) {
     const ids = rows.map((x) => x.id);
     [ids[i], ids[j]] = [ids[j], ids[i]];
     save(() => store.reorder(ids.map((id, n) => [id, n + 1])));
+    tellChange(e.date, "order", "New song order");
   };
   return [
     h("button", { id: `up-${e.id}`, type: "button", disabled: i <= 0, onclick: () => swap(i - 1) }, "Move up"),
@@ -569,8 +587,11 @@ function moves(e) {
 }
 async function remove(e, song) {
   const { id, date, videoId, order, singer, singerKey } = e;
-  if (await save(() => store.removeEntry(id)))
-    toast(`Removed ${song.title}`, { label: "Undo", run: () => save(() => store.putEntry(id, { date, videoId, order, singer: singer || "", singerKey: singerKey || null })) });
+  if (!(await save(() => store.removeEntry(id)))) return;
+  tellChange(date, `rm${id}`, `${song.title} removed`);
+  toast(`Removed ${song.title}`, { label: "Undo", run: async () => {
+    if (await save(() => store.putEntry(id, { date, videoId, order, singer: singer || "", singerKey: singerKey || null }))) tellChange(date, `rm${id}`, "");
+  } });
 }
 function showVideo(id, title) {
   const close = () => { $("player").hidden = true; $("player").replaceChildren(); };
@@ -588,12 +609,75 @@ function drawShare(rows) {
     h("a", { href: `https://wa.me/?text=${encodeURIComponent(text())}`, target: "_blank", rel: "noopener" }, "Send to WhatsApp"));
 }
 
+/* ---------- on your phone ---------- */
+async function drawPhone(message = "") {
+  const box = [];
+  const p = (text) => h("p", { class: "note" }, text);
+  if (!notify.installed) {
+    if (notify.canInstall()) box.push(h("h2", {}, "Install on this device"), h("button", { type: "button", onclick: () => notify.install() }, "Install Sunday set"));
+    else if (notify.apple) box.push(h("h2", {}, "Install on this iPhone"), h("ol", { class: "note" }, h("li", {}, "Open this page in Safari."), h("li", {}, "Tap Share, then Add to Home Screen."), h("li", {}, "Open Sunday set from its new icon and sign in there.")));
+    else if (/Android/.test(navigator.userAgent)) box.push(h("h2", {}, "Install on this phone"), p("In Chrome, open the menu and tap Install app or Add to Home screen."));
+  }
+  if (notify.on) {
+    const act = (work, done, failed) => async (ev) => {
+      ev.target.disabled = true;
+      try { drawPhone((await work()) === false ? failed : done); } catch (e) { console.warn(e); drawPhone(failed); }
+    };
+    const now = await notify.state();
+    box.push(h("h2", {}, "Notifications"));
+    if (now === "home-screen") box.push(p("On an iPhone, install the app first. Then turn notifications on inside it."));
+    if (now === "unable") box.push(p("This browser can’t receive them. Use Safari on iPhone, or Chrome on Android."));
+    if (now === "blocked") box.push(p("Notifications are blocked. Allow them for Sunday set in this device’s settings, then reload."));
+    if (now === "off") box.push(p("Hear when someone adds songs or changes a key."), h("button", { id: "n-on", type: "button", class: "gold", onclick: act(() => notify.turnOn(true), "", "They weren’t turned on. Allow notifications when the phone asks.") }, "Turn on notifications"));
+    if (now === "on") {
+      const pick = h("select", { id: "n-what", "aria-label": "Notify me about", onchange: () => save(() => notify.turnOn(pick.value === "all")) }, h("option", { value: "all" }, "New songs and other changes"), h("option", { value: "songs" }, "New songs only"));
+      pick.value = notify.wantsAll() ? "all" : "songs";
+      box.push(pick, h("div", { class: "actions" }, h("button", { id: "n-test", type: "button", onclick: act(async () => (await notify.test()).sent === 1, "Sent. It should appear within a few seconds.", "The test didn’t go through. Check the Worker’s settings.") }, "Send me a test"),
+        h("button", { id: "n-off", type: "button", class: "plain", onclick: act(() => notify.turnOff(), "", "They couldn’t be turned off. Try again.") }, "Turn off")));
+    }
+    if (message) box.push(h("p", { class: "note", role: "status" }, message));
+  }
+  $("phone").replaceChildren(...box);
+}
+notify.onInstallOffer(() => S.me?.member && drawPhone());
+navigator.serviceWorker?.addEventListener("message", (ev) => { if (S.me?.member && /^\d{4}-\d{2}-\d{2}$/.test(ev.data?.day)) choose(ev.data.day); });
+
+/* ---------- signing in ---------- */
+const TROUBLE = {
+  "auth/invalid-credential": "That email and password don’t match. If you’re new, choose Create account.",
+  "auth/email-already-in-use": "There is already an account for that email. Sign in, or reset the password.",
+  "auth/weak-password": "Use a longer password.",
+  "auth/invalid-email": "That email address isn’t complete.",
+  "auth/too-many-requests": "Too many tries. Wait a few minutes.",
+  "auth/popup-blocked": "Allow pop-ups for this page, or use an email and password.",
+  "auth/network-request-failed": "There’s no connection. Try again.",
+};
+function signInForm() {
+  const email = h("input", { id: "g-email", type: "email", autocomplete: "email", required: true });
+  const password = h("input", { id: "g-pass", type: "password", autocomplete: "current-password", minlength: 8, required: true });
+  const note = h("p", { class: "note", role: "status" });
+  const run = async (work, done = "") => { note.textContent = "One moment…"; try { await work(); note.textContent = done; } catch (e) { note.textContent = TROUBLE[e.code] || "That didn’t work. Try again."; } };
+  const form = h("form", { onsubmit: (ev) => { ev.preventDefault(); run(() => store.emailSignIn(email.value.trim(), password.value)); } },
+    h("p", { class: "note" }, "Or use an email and password. Choose this if the Google window doesn’t open in the installed iPhone app."),
+    h("div", {}, h("label", { for: "g-email" }, "Email"), email), h("div", {}, h("label", { for: "g-pass" }, "Password, 8 characters or more"), password),
+    h("div", { class: "actions" }, h("button", {}, "Sign in"), h("button", { type: "button", onclick: () => form.reportValidity() && run(() => store.emailCreate(email.value.trim(), password.value)) }, "Create account"),
+      h("button", { type: "button", class: "plain", onclick: () => (email.value.trim() ? run(() => store.resetPassword(email.value.trim()), "If that email has an account, a reset link is on its way.") : email.focus()) }, "Forgot password")), note);
+  return form;
+}
+function confirmEmail(me) {
+  const note = h("p", { class: "note", role: "status" });
+  const check = async () => { try { if (await store.confirmed()) location.reload(); else note.textContent = "Not confirmed yet. Tap the link in the email first."; } catch { note.textContent = "That didn’t work. Try again."; } };
+  gate("Confirm your email", `We sent a link to ${me.email}. Tap it, then come back here. Look in the spam folder too.`, h("div", { class: "stack" },
+    h("div", { class: "actions" }, h("button", { type: "button", class: "gold", onclick: check }, "I’ve confirmed it"),
+      h("button", { type: "button", class: "plain", onclick: () => store.resendConfirmation().then(() => (note.textContent = "Sent again."), () => (note.textContent = "Wait a few minutes before asking again.")) }, "Send it again"), out()), note));
+}
+
 /* ---------- start ---------- */
 function gate(title, text, button) {
   $("app").hidden = true; $("gate").hidden = false;
   $("gate").replaceChildren(h("h1", {}, title), h("p", {}, text), button || "");
 }
-const out = () => h("button", { type: "button", class: "plain", onclick: () => store.signOut() }, "Sign out");
+const out = () => h("button", { type: "button", class: "plain", onclick: async () => { notify.flush(); if (notify.on) await notify.turnOff().catch(() => {}); store.signOut(); } }, "Sign out");
 let stopSongs = () => {};
 $("mode").textContent = shared ? "Shared with the worship team." : "Trial mode: songs are saved on this device only, and nobody else can see them yet.";
 gate("Sunday set", "Loading…");
@@ -601,12 +685,15 @@ store.onUser(async (me) => {
   S.me = me;
   stopSongs(); stopEntries(); watching = "";
   $("who").replaceChildren(...(shared && me ? [me.name, out()] : []));
-  if (!me) return gate("Songs for Sunday", "For the Solid Rock worship team. Sign in with the Google account your team lead added.",
-    h("button", { type: "button", class: "gold", onclick: () => store.signIn().catch((e) => { if (!/popup-closed|cancelled/.test(e.code)) toast("Sign-in didn’t work. Allow pop-ups for this page and try again."); }) }, "Sign in with Google"));
+  if (!me) return gate("Songs for Sunday", "For the Solid Rock worship team. Sign in with the email your team lead added.", h("div", { class: "stack", style: "width:100%;justify-items:start" },
+    h("button", { type: "button", class: "gold", onclick: () => store.signIn().catch((e) => { if (!/popup-closed|cancelled/.test(e.code)) toast(TROUBLE[e.code] || "Sign-in didn’t work. Use an email and password instead."); }) }, "Sign in with Google"), signInForm()));
+  if (me.unconfirmed) return confirmEmail(me);
   if (me.error) return gate("Not loaded", me.error, out());
   if (!me.member) return gate("Not on the list yet", `Ask your team lead to add ${me.email}, then reload this page.`, out());
   $("gate").hidden = true; $("app").hidden = false;
   store.lookupKey().then((k) => (S.getSongKey = k)).catch(() => {});
+  drawPhone();
+  notify.refresh().catch((e) => console.warn(e));
   stopSongs = store.watchSongs((songs) => { S.songs = songs; if (S.day) draw(); }, lost) || (() => {});
   const asked = location.hash.slice(1);
   choose(/^\d{4}-\d{2}-\d{2}$/.test(asked) && !isNaN(m.fromIso(asked)) ? asked : m.iso(m.sundayOf(new Date())));

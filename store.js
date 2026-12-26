@@ -3,6 +3,7 @@
 //   songs/{videoId}   the song: title, artist, original key, lyrics source, links, last keys per singer
 //   entries/{id}      one song on one Sunday: date, order, singer, singerKey
 //   members/{email}   who may use the app (edited in the Firebase console only)
+//   devices/{id}      where a phone or browser receives notifications
 //   settings/lookup   { getSongKey } optional GetSongBPM key, kept out of the public code
 import { firebaseConfig } from "./config.js";
 
@@ -23,6 +24,7 @@ async function cloud() {
       fb.onAuthStateChanged(auth, async (u) => {
         if (!u) return cb(null);
         const me = { name: u.displayName || u.email, email: (u.email || "").toLowerCase() };
+        if (!u.emailVerified) return cb({ ...me, unconfirmed: true });
         try {
           me.member = (await fb.getDoc(ref("members", me.email))).exists();
         } catch (e) {
@@ -33,6 +35,22 @@ async function cloud() {
       });
     },
     signIn: () => fb.signInWithPopup(auth, new fb.GoogleAuthProvider()),
+    emailSignIn: (email, password) => fb.signInWithEmailAndPassword(auth, email, password),
+    async emailCreate(email, password) {
+      const { user } = await fb.createUserWithEmailAndPassword(auth, email, password);
+      await fb.sendEmailVerification(user);
+    },
+    resetPassword: (email) => fb.sendPasswordResetEmail(auth, email),
+    resendConfirmation: () => fb.sendEmailVerification(auth.currentUser),
+    /** After the person tapped the link in the email. */
+    async confirmed() {
+      await auth.currentUser.reload();
+      if (auth.currentUser.emailVerified) await auth.currentUser.getIdToken(true);
+      return auth.currentUser.emailVerified;
+    },
+    token: () => auth.currentUser.getIdToken(),
+    putDevice: (id, data) => fb.setDoc(ref("devices", id), { ...data, email: auth.currentUser.email.toLowerCase(), at: fb.serverTimestamp() }),
+    removeDevice: (id) => fb.deleteDoc(ref("devices", id)),
     signOut: () => fb.signOut(auth),
     watchEntries: (from, to, cb, fail) =>
       fb.onSnapshot(fb.query(fb.collection(db, "entries"), fb.where("date", ">=", from), fb.where("date", "<=", to)),
