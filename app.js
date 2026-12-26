@@ -940,6 +940,41 @@ function drawMost() {
 }
 
 /* ---------- on your phone ---------- */
+/* ---------- asking once for notifications ---------- */
+// The first time someone uses the app on a device, say what the notifications are for and offer them.
+// Phones only show the permission question after a tap, so this waits for the button.
+const ASKED = "sunday-set-asked";
+async function drawAsk(message = "") {
+  const box = $("ask");
+  const hide = () => { box.hidden = true; box.replaceChildren(); };
+  let asked = "";
+  try { asked = localStorage.getItem(ASKED) || ""; } catch { /* ask again next time */ }
+  if (!notify.on || (asked && !message)) return hide();
+  const now = await notify.state().catch(() => "unable");
+  if (!message && !["off", "home-screen"].includes(now)) return hide();
+  const done = () => { try { localStorage.setItem(ASKED, "1"); } catch { /* fine */ } };
+  const later = h("button", { type: "button", class: "plain", onclick: () => { done(); hide(); } }, message ? "Close" : "Not now");
+  const title = h("h2", { id: "ask-title" }, "Know when Sunday’s list is ready");
+  const why = h("p", {}, "Get a notification when every song for the next service has its singer’s key, so you can practise in the right key. You’ll also hear when songs are added.");
+  if (message) return box.replaceChildren(title, h("p", { role: "status" }, message), h("div", { class: "actions" }, later)), (box.hidden = false);
+  if (now === "home-screen")
+    box.replaceChildren(title, why, h("p", { class: "note" }, "On an iPhone, notifications only work in the installed app: tap Share, then Add to Home Screen, and open Sunday set from its new icon."), h("div", { class: "actions" }, later));
+  else
+    box.replaceChildren(title, why,
+      h("p", { class: "note" }, "You can change this or turn it off at any time at the bottom of the app."),
+      h("div", { class: "actions" },
+        h("button", { id: "ask-on", type: "button", class: "gold", onclick: async (ev) => {
+          ev.target.disabled = true;
+          done();
+          let ok = false;
+          try { ok = await notify.turnOn(false); } catch (e) { console.warn(e); }
+          drawPhone();
+          drawAsk(ok ? "Notifications are on. You’ll hear when Sunday’s list is ready." : "Notifications weren’t allowed. You can allow them later in this device’s settings, then turn them on at the bottom of the app.");
+        } }, "Turn on notifications"),
+        later));
+  box.hidden = false;
+}
+
 /** How to install in this computer's browser, which shows no button of its own for it. */
 function computerInstall() {
   const ua = navigator.userAgent;
@@ -1066,6 +1101,7 @@ store.onUser(async (me) => {
   $("gate").hidden = true; $("app").hidden = false;
   store.lookupKey().then((k) => (S.getSongKey = k)).catch(() => {});
   drawPhone();
+  drawAsk();
   notify.refresh().catch((e) => console.warn(e));
   stopSongs = store.watchSongs((songs) => { songs.forEach(byTheOne); S.songs = songs; if (S.day) draw(); if (S.view === "most") drawMost(); findMissingKeys(); }, lost) || (() => {});
   const asked = location.hash.slice(1);

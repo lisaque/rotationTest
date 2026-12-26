@@ -176,6 +176,9 @@ button.flush { padding-inline: 0; }
 .tabs a[aria-current="page"] { color: var(--ink); border-bottom-color: var(--gold); }
 
 .clip { display: grid; gap: 6px; justify-items: start; margin-top: 6px; }
+.ask { grid-column: 1 / -1; display: grid; gap: 10px; justify-items: start; padding: 18px 20px; border: 1px solid var(--gold); border-radius: 8px; background: var(--panel); }
+.ask h2 { font: 600 22px/1.25 Cinzel, Georgia, serif; }
+@media (max-width: 899px) { .ask { order: -1; } }
 .size { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
 .size button { width: 44px; padding: 0; font-size: 20px; line-height: 1; }
 .size strong { min-width: 3.2em; text-align: center; color: var(--ink); }

@@ -10,7 +10,7 @@ A shared setlist planner for the Solid Rock worship team. It keeps each service'
 - **iPhone:** open the link in Safari, tap **Share**, then **Add to Home Screen**. Open the app from its new icon and sign in there.
 - **Android:** open the link in Chrome and tap **Install Sunday set**, or **Install app** in the menu.
 
-Then press **Turn on notifications** at the bottom of the app, and **Send me a test** to check.
+The first time you open the app it asks whether you want to hear when Sunday's list is ready: press **Turn on notifications**. You can also turn them on later at the bottom of the app, and press **Send me a test** to check.
 
 **What you'll hear about**
 
