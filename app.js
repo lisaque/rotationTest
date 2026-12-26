@@ -965,10 +965,17 @@ function drawMost() {
 
 /* ---------- on your phone ---------- */
 /** One switch per kind of notification. Each tap is saved straight away, for this device only. */
+// The list folds away once notifications are set up; it opens by itself right after turning them on.
+let alertsOpen = false;
 function alertSwitches(where) {
   const note = h("p", { class: "note", role: "status" });
   const boxes = new Map();
-  const say = () => { note.textContent = [...boxes.values()].some((b) => b.checked) ? "" : "Everything is off, so this device stays quiet."; };
+  const count = h("small", {});
+  const say = () => {
+    const on = [...boxes.values()].filter((b) => b.checked).length;
+    note.textContent = on ? "" : "Everything is off, so this device stays quiet.";
+    count.textContent = on ? `${on} of ${ALERTS.length} on` : "all off";
+  };
   const now = notify.wants();
   const line = (a) => {
     const id = `${where}-${a.id}`;
@@ -984,7 +991,10 @@ function alertSwitches(where) {
   const group = (legend, list) => h("fieldset", {}, h("legend", {}, legend), list.map(line));
   const el = h("div", { class: "alerts" }, group("Tell me when", ALERTS.filter((a) => a.main)), group("Also tell me when", ALERTS.filter((a) => !a.main)), note);
   say();
-  return el;
+  const box = h("details", { class: "alerts-box", ontoggle: () => { if (where !== "ask") alertsOpen = box.open; } },
+    h("summary", {}, h("span", {}, "What this device tells you"), count), el);
+  box.open = where === "ask" || alertsOpen;
+  return box;
 }
 /* ---------- asking once for notifications ---------- */
 // The first time someone uses the app on a device, say what the notifications are for and offer them.

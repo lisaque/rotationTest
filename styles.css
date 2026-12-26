@@ -232,3 +232,11 @@ button.del:hover:not(:disabled) { border-color: var(--bad); color: var(--bad); }
 .alert input { width: 22px; height: 22px; min-height: 22px; margin: 1px 0 0; accent-color: var(--gold); }
 .alert label { display: block; font-weight: 400; line-height: 1.35; cursor: pointer; }
 .alert small { display: block; color: var(--soft); font-size: 14px; line-height: 1.35; }
+.alerts-box { width: 100%; border: 1px solid var(--line); border-radius: 8px; padding: 0 14px; background: var(--panel); }
+.alerts-box > summary { display: flex; align-items: center; gap: 10px; min-height: 48px; cursor: pointer; list-style: none; font-weight: 700; -webkit-tap-highlight-color: transparent; }
+.alerts-box > summary::-webkit-details-marker { display: none; }
+.alerts-box > summary span { flex: 1; }
+.alerts-box > summary small { color: var(--soft); font-weight: 400; font-size: 14px; }
+.alerts-box > summary::after { content: "+"; width: 1em; text-align: center; font-size: 20px; line-height: 1; color: var(--soft); }
+.alerts-box[open] > summary::after { content: "\2212"; }
+.alerts-box[open] > .alerts { padding-bottom: 14px; }
