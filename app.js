@@ -273,7 +273,7 @@ async function addBatch(p, chosen) {
       if (!info) continue;
       if (!(await saveNew(r.id, info))) break;
     }
-    if (!(await save(() => store.putEntry(store.newId(), { date: p.day, videoId: r.id, order: ++order, singer: "", singerKey: null })))) break;
+    if (!(await save(() => store.putEntry(store.newId(), { date: p.day, videoId: r.id, order: ++order, singer: "", singerKey: null, fromList: true })))) break;
     added.push(r.id);
     if (fresh) await Promise.all(["lyrics", "links", "key"].map((part) => find(r.id, part)));
   }
@@ -294,21 +294,32 @@ function tellNew(day, ids) {
 }
 const tellChange = (day, what, line) => { if (day >= m.iso(new Date())) notify.change(day, dayName(day), what, line); };
 
-/* A set is finished once every song has a singer's key. Whoever completes it tells the team. */
-const wasFull = new Map(); // day → whether every song had a key when last seen
+/* A set is finished once a person has set a singer's key for every song: for a list of 3 or more songs,
+   or for any list with songs added from a playlist. Keys the app finds by itself never count, since only
+   people set singer's keys. Whoever completes it tells the team; whoever removes the last song does too. */
+const wasFull = new Map(); // day → whether the set counted as finished when last seen
+const wasCount = new Map(); // day → how many songs it had when last seen
 const edited = new Map(); // day → when this person last changed it
 const full = (rows) => rows.length > 0 && rows.every((e) => e.singerKey);
+const finished = (rows) => full(rows) && (rows.length >= 3 || rows.some((e) => e.fromList));
 function watchFinished(from, to) {
   const days = new Set([...S.entries.map((e) => e.date), ...wasFull.keys()]);
   for (const day of days) {
     if (day < from || day > to) continue; // another month: not loaded right now
     const rows = ofDay(day);
-    const now = full(rows);
+    const now = finished(rows);
     const before = wasFull.get(day);
+    const had = wasCount.get(day) || 0;
     wasFull.set(day, now);
-    if (!now) { notify.notReady(day); continue; }
+    wasCount.set(day, rows.length);
+    const justMine = Date.now() - (edited.get(day) || 0) < 2000;
+    if (!rows.length && had && justMine && day >= m.iso(new Date())) {
+      notify.ready(day, { title: `The set for ${dayName(day)} was cleared`, body: "All songs were removed." });
+      continue;
+    }
+    if (!now) { if (rows.length) notify.notReady(day); continue; }
     // Your own change shows up at once, so an older one means someone else finished the set and tells the team.
-    const mine = before === false && Date.now() - (edited.get(day) || 0) < 2000;
+    const mine = before === false && justMine;
     if ((!mine && !notify.isReady(day)) || day < m.iso(new Date())) continue;
     notify.ready(day, { title: `All keys are set for ${dayName(day)}`, body: rows.map((e) => `${songOf(e).title} in ${e.singerKey}${e.singer ? ` (${e.singer.replace(/@.*/, "")})` : ""}`).join(", ") });
   }
@@ -854,7 +865,7 @@ async function remove(e, song) {
   if (!(await save(() => store.removeEntry(id)))) return;
   tellChange(date, `rm${id}`, `${song.title} removed`);
   toast(`Removed ${song.title}`, { label: "Undo", run: async () => {
-    if (await save(() => store.putEntry(id, { date, videoId, order, singer: singer || "", singerKey: singerKey || null }))) tellChange(date, `rm${id}`, "");
+    if (await save(() => store.putEntry(id, { date, videoId, order, singer: singer || "", singerKey: singerKey || null, ...(e.fromList ? { fromList: true } : {}) }))) tellChange(date, `rm${id}`, "");
   } });
 }
 function showVideo(id, title) {

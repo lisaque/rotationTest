@@ -19,7 +19,7 @@ The first time you open the app it asks whether you want to hear when Sunday's l
 | New songs and finished sets only | Someone adds songs, or every song on a day has a singer's key |
 | New songs and other changes | Also changed keys and singers, a new order, and removed songs |
 
-You don't get messages about your own changes, or about services that are over. Small changes are gathered for about 30 seconds and sent as one message. When the last missing singer's key is set, everyone gets **All keys are set** with the full list. If a song is added later, it's sent again once that song has a key. Tapping a message opens that day.
+You don't get messages about your own changes, or about services that are over. Small changes are gathered for about 30 seconds and sent as one message. When someone sets the last missing singer's key, everyone gets **All keys are set** with the full list. That needs at least 3 songs, or songs added from a playlist. Keys the app finds by itself don't count: only singer's keys set by a person. If a song is added later, it's sent again once that song has a key. If someone removes every song from a day, everyone gets **The set was cleared**. Tapping a message opens that day.
 
 ## Plan a service
 
