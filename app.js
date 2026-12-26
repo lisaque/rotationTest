@@ -132,8 +132,10 @@ $("add").addEventListener("submit", (ev) => {
   const link = $("link").value;
   const id = m.youtubeId(link);
   const list = m.playlistId(link);
-  if (id) return addOne(id);
+  // A video opened from a playlist carries both; the playlist wins, and the list lets
+  // people tick just that one song if that is all they wanted.
   if (list) return openBatch(list);
+  if (id) return addOne(id);
   if (m.videoIds(link).length > 1) return openBatch("", fromText(link));
   say("That isn’t a YouTube link. Copy it from the Share button of a video or playlist and paste it here.", true);
 });
