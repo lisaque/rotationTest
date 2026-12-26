@@ -6,6 +6,10 @@
 // Settings: FIREBASE_PROJECT, APP_URL, VAPID_PUBLIC as text, VAPID_PRIVATE as a secret.
 
 const PUSH_HOSTS = [/^fcm\.googleapis\.com$/, /\.push\.apple\.com$/, /\.push\.services\.mozilla\.com$/, /\.notify\.windows\.com$/];
+// What a device gets if it hasn't chosen anything. Keep in step with the defaults in alerts.js.
+const DEFAULTS = ["ready", "late", "songs", "crowd"];
+// Messages from a copy of the app that is older than the switches.
+const OLD = { songs: ["songs"], ready: ["ready"], crowd: ["crowd"], changes: ["late", "keys", "rekeyed", "original", "removed", "order"] };
 const MOST = 45; // the free plan allows 50 outgoing requests per call
 
 const enc = new TextEncoder();
@@ -50,6 +54,18 @@ export async function signature(endpoint, env) {
 const emailOf = (token) => {
   try { return String(JSON.parse(new TextDecoder().decode(unb64(token.split(".")[1]))).email || "").toLowerCase(); } catch { return ""; }
 };
+const list = (x) => (Array.isArray(x) ? x.filter((v) => typeof v === "string").slice(0, 20) : []);
+
+/** What one device should be shown, or null: the main message if it chose that, otherwise only the lines it chose. */
+export function noteFor(wants, msg) {
+  const day = /^\d{4}-\d{2}-\d{2}$/.test(msg.day) ? msg.day : "";
+  const chose = (kinds) => kinds.some((k) => wants.includes(k));
+  if (msg.kind === "test" || chose(Array.isArray(msg.kinds) ? list(msg.kinds) : OLD[msg.kind] || []))
+    return { title: short(msg.title, 90), body: short(msg.body, 240), day, ...(msg.kind === "ready" && day ? { tag: `ready-${day}` } : {}) }; // two at once show as one
+  const lines = (Array.isArray(msg.parts) ? msg.parts : []).slice(0, 60).filter((p) => chose(list(p?.kinds))).map((p) => short(p.line, 120)).filter(Boolean);
+  return lines.length ? { title: short(msg.restTitle, 90) || "The set has changed", body: short(lines.join(". "), 240), day } : null;
+}
+
 const short = (s, n) => String(s ?? "").replace(/\s+/g, " ").trim().slice(0, n);
 
 export default {
@@ -63,15 +79,13 @@ export default {
     if (!token) return answer(401, { error: "Not signed in" });
     let msg;
     try { msg = await request.json(); } catch { return answer(400, { error: "Unreadable message" }); }
-    const note = { title: short(msg.title, 90), body: short(msg.body, 240), day: /^\d{4}-\d{2}-\d{2}$/.test(msg.day) ? msg.day : "" };
-    if (msg.kind === "ready" && note.day) note.tag = `ready-${note.day}`; // two at once show as one
-    if (!note.title) return answer(400, { error: "No title" });
+    if (!short(msg?.title, 90)) return answer(400, { error: "No title" });
 
     const root = `https://firestore.googleapis.com/v1/projects/${env.FIREBASE_PROJECT}/databases/(default)/documents`;
     const base = `${root}/devices`;
     const signedIn = { Authorization: `Bearer ${token}` };
-    const list = await fetch(`${base}?pageSize=300`, { headers: signedIn });
-    if (!list.ok) return answer(403, { error: "Members only" });
+    const known = await fetch(`${base}?pageSize=300`, { headers: signedIn });
+    if (!known.ok) return answer(403, { error: "Members only" });
 
     const me = emailOf(token); // Firestore has just accepted this token, so its email is genuine
     // People who have the app open see the change there, so they get no push. A line older than 2½ minutes is gone.
@@ -81,9 +95,11 @@ export default {
       for (const p of seen.documents || [])
         if (!p.fields?.away?.booleanValue && Date.now() - Date.parse(p.fields?.at?.timestampValue || 0) < 150000) here.add(p.name.split("/").pop());
     }
-    const devices = ((await list.json()).documents || [])
-      .map((d) => ({ id: d.name.split("/").pop(), email: d.fields?.email?.stringValue, all: d.fields?.all?.booleanValue === true, endpoint: d.fields?.endpoint?.stringValue || "", p256dh: d.fields?.p256dh?.stringValue || "", auth: d.fields?.auth?.stringValue || "" }))
-      .filter((d) => (msg.kind === "test" ? d.id === msg.device && d.email === me : d.email !== me && !here.has(d.email) && (d.all || msg.kind === "songs" || msg.kind === "ready" || msg.kind === "crowd")))
+    const devices = ((await known.json()).documents || [])
+      .map((d) => ({ id: d.name.split("/").pop(), email: d.fields?.email?.stringValue, wants: d.fields?.wants?.arrayValue ? (d.fields.wants.arrayValue.values || []).map((v) => v.stringValue) : DEFAULTS, endpoint: d.fields?.endpoint?.stringValue || "", p256dh: d.fields?.p256dh?.stringValue || "", auth: d.fields?.auth?.stringValue || "" }))
+      .filter((d) => (msg.kind === "test" ? d.id === msg.device && d.email === me : d.email !== me && !here.has(d.email)))
+      .map((d) => ({ ...d, note: noteFor(d.wants, msg) }))
+      .filter((d) => d.note)
       .filter((d) => { try { const u = new URL(d.endpoint); return u.protocol === "https:" && PUSH_HOSTS.some((h) => h.test(u.hostname)); } catch { return false; } })
       .slice(0, MOST);
 
@@ -92,7 +108,7 @@ export default {
         const res = await fetch(d.endpoint, {
           method: "POST",
           headers: { Authorization: await signature(d.endpoint, env), "Content-Encoding": "aes128gcm", "Content-Type": "application/octet-stream", TTL: "172800", Urgency: "high" },
-          body: await encrypt(JSON.stringify(note), d.p256dh, d.auth),
+          body: await encrypt(JSON.stringify(d.note), d.p256dh, d.auth),
         });
         // The app was removed from that phone, or notifications were switched off there.
         if (res.status === 404 || res.status === 410) await fetch(`${base}/${d.id}`, { method: "DELETE", headers: signedIn });

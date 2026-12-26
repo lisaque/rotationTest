@@ -224,3 +224,11 @@ button.del:hover:not(:disabled) { border-color: var(--bad); color: var(--bad); }
 }
 
 #keyed { flex-basis: 100%; }
+
+.alerts { display: grid; gap: 16px; width: 100%; }
+.alerts fieldset { border: 0; margin: 0; padding: 0; }
+.alerts legend { padding: 0; margin-bottom: 2px; font-weight: 700; }
+.alert { display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.alert input { width: 22px; height: 22px; min-height: 22px; margin: 1px 0 0; accent-color: var(--gold); }
+.alert label { display: block; font-weight: 400; line-height: 1.35; cursor: pointer; }
+.alert small { display: block; color: var(--soft); font-size: 14px; line-height: 1.35; }

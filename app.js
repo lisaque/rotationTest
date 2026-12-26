@@ -3,6 +3,7 @@ import * as look from "./lookup.js";
 import { shared, store } from "./store.js";
 import { playlistVideos } from "./youtube.js";
 import * as notify from "./notify.js";
+import { ALERTS } from "./alerts.js";
 
 const $ = (id) => document.getElementById(id);
 /** Small element builder. Text always goes in as text, never as HTML. */
@@ -289,10 +290,13 @@ function tellNew(day, ids) {
   if (!ids.length || day < m.iso(new Date())) return; // nobody needs a message about a past service
   const names = ids.map((id) => S.songs.get(id)?.title).filter(Boolean);
   const more = names.length > 4 ? ` and ${names.length - 4} more` : "";
-  notify.send({ kind: "songs", day, title: `${ids.length === 1 ? "New song" : `${ids.length} new songs`} for ${dayName(day)}`, body: names.slice(0, 4).join(", ") + more })
+  notify.songsAdded({ day, title: `${ids.length === 1 ? "New song" : `${ids.length} new songs`} for ${dayName(day)}`, body: names.slice(0, 4).join(", ") + more })
     .catch((e) => { console.warn(e); toast("Saved, but the team couldn’t be notified."); });
 }
-const tellChange = (day, what, line) => { if (day >= m.iso(new Date())) notify.change(day, dayName(day), what, line); };
+/** kinds: the switches in alerts.js this belongs to. An empty line takes an unsent message back. */
+const tellChange = (day, what, line, kinds = []) => { if (day >= m.iso(new Date())) notify.change(day, dayName(day), what, line, kinds); };
+/** The team already knows this set as finished, so changing it now is news. */
+const settled = (day) => finished(ofDay(day)) && !notify.isReady(day);
 
 /* A set is finished once a person has set a singer's key for every song: for a list of 3 or more songs,
    or for any list with songs added from a playlist. Keys the app finds by itself never count, since only
@@ -314,7 +318,7 @@ function watchFinished(from, to) {
     wasCount.set(day, rows.length);
     const justMine = Date.now() - (edited.get(day) || 0) < 2000;
     if (!rows.length && had && justMine && day >= m.iso(new Date())) {
-      notify.ready(day, { title: `The set for ${dayName(day)} was cleared`, body: "All songs were removed." });
+      notify.ready(day, { title: `The set for ${dayName(day)} was cleared`, body: "All songs were removed.", kinds: ["late", "removed"] });
       continue;
     }
     if (!now) { if (rows.length) notify.notReady(day); continue; }
@@ -323,7 +327,7 @@ function watchFinished(from, to) {
     // Your own change shows up at once, so an older one means someone else finished the set and tells the team.
     const mine = before === false && justMine;
     if ((!mine && !notify.isReady(day)) || day < m.iso(new Date())) continue;
-    notify.ready(day, { title: `All keys were added for ${dayName(day)}`, body: rows.map((e) => `${songOf(e).title} in ${e.singerKey}${e.singer ? ` (${e.singer.replace(/@.*/, "")})` : ""}`).join(", ") });
+    notify.ready(day, { title: `All keys were added for ${dayName(day)}`, body: rows.map((e) => `${songOf(e).title} in ${e.singerKey}${e.singer ? ` (${e.singer.replace(/@.*/, "")})` : ""}`).join(", "), kinds: ["ready"] });
   }
 }
 
@@ -656,7 +660,7 @@ function detail(e, song) {
   const id = e.videoId;
   const put = (data) => save(() => store.putSong(id, { title: song.title, ...data }));
   const setOriginal = (key) => {
-    if (key) tellChange(e.date, `ok${id}`, `${song.title}: original key ${key}`);
+    if (key) tellChange(e.date, `ok${id}`, `${song.title}: original key ${key}`, ["original"]);
     return put({ originalKey: key, keyState: key ? "checked" : null, keyBy: key ? S.me.name || null : null, keyUrl: null });
   };
   // Whoever sets the key that day is the one singing it; their name is kept with the key.
@@ -664,9 +668,11 @@ function detail(e, song) {
   const setSinger = (singerKey) => {
     const singer = singerKey ? me : "";
     if (clipNow?.entry === e.id) { if (singerKey) retune(e, song, singerKey); else { stopClip(); draw(); } }
+    const late = settled(e.date) ? ["late"] : [];
     edited.set(e.date, Date.now());
     save(() => store.putEntry(e.id, { singer, singerKey }));
-    if (singerKey) tellChange(e.date, `s${e.id}`, `${song.title}: ${[singer, `in ${singerKey}`].filter(Boolean).join(" ")}`);
+    if (singerKey) tellChange(e.date, `s${e.id}`, `${song.title}: ${[singer.replace(/@.*/, ""), `in ${singerKey}`].filter(Boolean).join(" ")}`, [e.singerKey ? "rekeyed" : "keys", ...late]);
+    else tellChange(e.date, `s${e.id}`, late.length ? `${song.title}: singer’s key taken off` : "", late);
     if (singer && singerKey) put({ lastKeys: { [singer]: singerKey } });
   };
   const failed = S.failed[id] || {};
@@ -731,11 +737,15 @@ function lyricsBlock(e, song, put, busy, retry) {
   const versions = (S.versions[e.videoId] || []).filter((v) => v.id !== l?.id || l?.text);
   const edit = () => { S.editing = e.id; draw(); $(`ed-${e.id}`)?.focus(); };
   const head = h("h3", {}, "Lyrics");
+  const missing = !l || l.state === "none";
+  const tellLyrics = () => tellChange(e.date, `ly${e.videoId}`, `${song.title}: lyrics added`, ["lyrics"]);
+  const searchAgain = async () => { await find(e.videoId, "lyrics"); const now = S.songs.get(e.videoId)?.lyrics; if (missing && now && now.state !== "none") tellLyrics(); };
   if (S.editing === e.id) {
     const box = h("textarea", { id: `ed-${e.id}`, "aria-label": "Lyrics", value: text || "", spellcheck: "false" });
     const done = async (keep) => {
       const value = box.value.trim();
       if (keep && value && !(await put({ lyrics: { ...(l && l.id ? l : { id: null, title: song.title, artist: song.artist, album: null, seconds: null }), state: "team", text: value, by: S.me.name || null } }))) return;
+      if (keep && value && missing) tellLyrics();
       box.blur(); S.editing = null; draw();
     };
     return h("div", {}, head, h("p", { class: "note" }, "Correct or paste the words. The team then sees this text."), box,
@@ -754,7 +764,7 @@ function lyricsBlock(e, song, put, busy, retry) {
       text ? h("button", { id: `dl-${e.id}`, type: "button", onclick: () => download(m.fileName(song), m.lyricsFile(song, text)) }, "Download .txt") : "",
       text && l.state === "check" ? h("button", { id: `lc-${e.id}`, type: "button", onclick: () => put({ lyrics: { ...l, state: "team", by: S.me.name || null } }) }, "These are right") : "",
       busy.lyrics ? "" : h("button", { id: `le-${e.id}`, type: "button", class: "plain", onclick: edit }, text ? "Correct them" : "Paste lyrics"),
-      busy.lyrics || versions.length || l?.state === "exact" || retry("lyrics") ? "" : h("button", { id: `lf-${e.id}`, type: "button", class: "plain", onclick: () => find(e.videoId, "lyrics") }, "Search again")),
+      busy.lyrics || versions.length || l?.state === "exact" || retry("lyrics") ? "" : h("button", { id: `lf-${e.id}`, type: "button", class: "plain", onclick: searchAgain }, "Search again")),
     versions.length && l?.state !== "exact" ? h("div", { class: "stack", style: "margin-top:10px" }, h("label", { for: `lv-${e.id}` }, "Use another version"),
       h("select", { id: `lv-${e.id}`, onchange: (ev) => { const v = versions.find((x) => String(x.id) === ev.target.value); if (v) put({ lyrics: source(v, "check") }); } },
         h("option", { value: "" }, "Choose a version"), versions.map((v) => h("option", { value: v.id }, `${v.title}, ${v.artist}${v.album ? ` (${v.album})` : ""} ${clock(Math.round(v.seconds))}`)))) : "",
@@ -791,7 +801,7 @@ function setOrder(ids) {
   ids.forEach((id, n) => { const x = S.entries.find((y) => y.id === id); if (x) x.order = n + 1; });
   draw();
   save(() => store.reorder(ids.map((id, n) => [id, n + 1])));
-  tellChange(S.day, "order", "New song order");
+  tellChange(S.day, "order", "New song order", ["order"]);
 }
 function moveTo(e, j) {
   const ids = ofDay().map((x) => x.id);
@@ -863,9 +873,10 @@ function grab(ev, id) {
 document.addEventListener("touchmove", (e) => { if (drag) e.preventDefault(); }, { passive: false });
 async function remove(e, song) {
   const { id, date, videoId, order, singer, singerKey } = e;
+  const late = settled(date) ? ["late"] : [];
   edited.set(date, Date.now()); // removing the last song without a key finishes the set too
   if (!(await save(() => store.removeEntry(id)))) return;
-  tellChange(date, `rm${id}`, `${song.title} removed`);
+  tellChange(date, `rm${id}`, `${song.title} removed`, ["removed", ...late]);
   toast(`Removed ${song.title}`, { label: "Undo", run: async () => {
     if (await save(() => store.putEntry(id, { date, videoId, order, singer: singer || "", singerKey: singerKey || null, ...(e.fromList ? { fromList: true } : {}) }))) tellChange(date, `rm${id}`, "");
   } });
@@ -953,6 +964,28 @@ function drawMost() {
 }
 
 /* ---------- on your phone ---------- */
+/** One switch per kind of notification. Each tap is saved straight away, for this device only. */
+function alertSwitches(where) {
+  const note = h("p", { class: "note", role: "status" });
+  const boxes = new Map();
+  const say = () => { note.textContent = [...boxes.values()].some((b) => b.checked) ? "" : "Everything is off, so this device stays quiet."; };
+  const now = notify.wants();
+  const line = (a) => {
+    const id = `${where}-${a.id}`;
+    const tick = h("input", { id, type: "checkbox", "aria-describedby": a.hint ? `${id}-h` : null, onchange: async () => {
+      const ok = await save(() => notify.choose([...boxes].filter(([, b]) => b.checked).map(([x]) => x)));
+      if (!ok) tick.checked = !tick.checked; else if (where === "ask") drawPhone();
+      say();
+    } });
+    tick.checked = now.includes(a.id);
+    boxes.set(a.id, tick);
+    return h("div", { class: "alert" }, tick, h("div", {}, h("label", { for: id }, a.name), a.hint ? h("small", { id: `${id}-h` }, a.hint) : ""));
+  };
+  const group = (legend, list) => h("fieldset", {}, h("legend", {}, legend), list.map(line));
+  const el = h("div", { class: "alerts" }, group("Tell me when", ALERTS.filter((a) => a.main)), group("Also tell me when", ALERTS.filter((a) => !a.main)), note);
+  say();
+  return el;
+}
 /* ---------- asking once for notifications ---------- */
 // The first time someone uses the app on a device, say what the notifications are for and offer them.
 // Phones only show the permission question after a tap, so this waits for the button.
@@ -966,10 +999,10 @@ async function drawAsk(message = "") {
   const now = await notify.state().catch(() => "unable");
   if (!message && !["off", "home-screen"].includes(now)) return hide();
   const done = () => { try { localStorage.setItem(ASKED, "1"); } catch { /* fine */ } };
-  const later = h("button", { type: "button", class: "plain", onclick: () => { done(); hide(); } }, message ? "Close" : "Not now");
+  const later = h("button", { type: "button", class: "plain", onclick: () => { done(); hide(); } }, message ? "Done" : "Not now");
   const title = h("h2", { id: "ask-title" }, "Know when Sunday’s list is ready");
-  const why = h("p", {}, "Get a notification when every song for the next service has its singer’s key, so you can practise in the right key. You’ll also hear when songs are added or a key changes.");
-  if (message) return box.replaceChildren(title, h("p", { role: "status" }, message), h("div", { class: "actions" }, later)), (box.hidden = false);
+  const why = h("p", {}, "Get a notification when every song for the next service has its singer’s key, so you can practise in the right key. You’ll also hear when songs are added or a finished set changes, and you choose what else.");
+  if (message) return box.replaceChildren(title, h("p", { role: "status" }, message), now === "on" ? alertSwitches("ask") : "", h("div", { class: "actions" }, later)), (box.hidden = false);
   if (now === "home-screen")
     box.replaceChildren(title, why, h("p", { class: "note" }, "On an iPhone, notifications only work in the installed app: tap Share, then Add to Home Screen, and open Sunday set from its new icon."), h("div", { class: "actions" }, later));
   else
@@ -980,9 +1013,9 @@ async function drawAsk(message = "") {
           ev.target.disabled = true;
           done();
           let ok = false;
-          try { ok = await notify.turnOn(true); } catch (e) { console.warn(e); }
+          try { ok = await notify.turnOn(); } catch (e) { console.warn(e); }
           drawPhone();
-          drawAsk(ok ? "Notifications are on. You’ll hear when Sunday’s list is ready." : "Notifications weren’t allowed. You can allow them later in this device’s settings, then turn them on at the bottom of the app.");
+          drawAsk(ok ? "Notifications are on. Choose what this device tells you about:" : "Notifications weren’t allowed. You can allow them later in this device’s settings, then turn them on at the bottom of the app.");
         } }, "Turn on notifications"),
         later));
   box.hidden = false;
@@ -1016,11 +1049,9 @@ async function drawPhone(message = "") {
     if (now === "home-screen") box.push(p("On an iPhone, install the app first. Then turn notifications on inside it."));
     if (now === "unable") box.push(p("This browser can’t receive them. Use Safari on iPhone, or Chrome on Android."));
     if (now === "blocked") box.push(p("Notifications are blocked. Allow them for Sunday set in this device’s settings, then reload."));
-    if (now === "off") box.push(p("Hear when someone adds songs or changes a key, and when a set is finished."), h("button", { id: "n-on", type: "button", class: "gold", onclick: act(() => notify.turnOn(true), "", "They weren’t turned on. Allow notifications when the phone asks.") }, "Turn on notifications"));
+    if (now === "off") box.push(p("Hear when a set is finished, when it changes afterwards, and when songs are added. You choose which."), h("button", { id: "n-on", type: "button", class: "gold", onclick: act(() => notify.turnOn(), "", "They weren’t turned on. Allow notifications when the phone asks.") }, "Turn on notifications"));
     if (now === "on") {
-      const pick = h("select", { id: "n-what", "aria-label": "Notify me about", onchange: () => save(() => notify.turnOn(pick.value === "all")) }, h("option", { value: "all" }, "New songs and other changes"), h("option", { value: "songs" }, "New songs and finished sets only"));
-      pick.value = notify.wantsAll() ? "all" : "songs";
-      box.push(pick, h("div", { class: "actions" }, h("button", { id: "n-test", type: "button", onclick: act(async () => (await notify.test()).sent === 1, "Sent. It should appear within a few seconds.", "The test didn’t go through. Check the Worker’s settings.") }, "Send me a test"),
+      box.push(alertSwitches("n"), h("div", { class: "actions" }, h("button", { id: "n-test", type: "button", onclick: act(async () => (await notify.test()).sent === 1, "Sent. It should appear within a few seconds.", "The test didn’t go through. Check the Worker’s settings.") }, "Send me a test"),
         h("button", { id: "n-off", type: "button", class: "plain", onclick: act(() => notify.turnOff(), "", "They couldn’t be turned off. Try again.") }, "Turn off")));
     }
     if (message) box.push(h("p", { class: "note", role: "status" }, message));

@@ -1,6 +1,7 @@
 // Installing on a phone, and notifications to and from the team.
 import { notifications } from "./config.js";
 import { shared, store } from "./store.js";
+import { chosen, DEFAULTS } from "./alerts.js";
 
 export const on = shared && !!notifications?.url && !!notifications?.publicKey;
 export const installed = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
@@ -23,20 +24,32 @@ export async function state() {
   const sub = await (await worker)?.pushManager.getSubscription();
   return sub && Notification.permission === "granted" ? "on" : "off";
 }
-async function keep(sub, all) {
+const WANTS = "sunday-set-wants";
+/** What this device is notified about: ids from alerts.js. */
+export function wants() {
+  try { return chosen(JSON.parse(localStorage.getItem(WANTS))); } catch { return [...DEFAULTS]; }
+}
+async function keep(sub, list) {
   const { endpoint } = sub;
   const id = await deviceId(endpoint);
-  await store.putDevice(id, { endpoint, p256dh: text(sub.getKey("p256dh")), auth: text(sub.getKey("auth")), all });
-  localStorage.setItem("sunday-set-all", all ? "1" : "");
+  // "all" is what the database rules and older versions of the Worker look at.
+  const all = list.some((x) => !DEFAULTS.includes(x));
+  await store.putDevice(id, { endpoint, p256dh: text(sub.getKey("p256dh")), auth: text(sub.getKey("auth")), all, wants: list });
+  try { localStorage.setItem(WANTS, JSON.stringify(list)); } catch { /* the shared copy still counts */ }
 }
-export const wantsAll = () => localStorage.getItem("sunday-set-all") !== "";
+/** Saves which notifications this device gets. */
+export async function choose(list) {
+  const sub = await (await worker)?.pushManager.getSubscription();
+  if (!sub) throw new Error("not turned on");
+  await keep(sub, chosen(list));
+}
 /** Must be called straight from a tap: phones only ask for permission then. */
-export async function turnOn(all = true) {
+export async function turnOn() {
   if ((await Notification.requestPermission()) !== "granted") return false;
   const reg = await worker;
   if (!reg) throw new Error("no service worker");
   const sub = (await reg.pushManager.getSubscription()) || (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: bytes(notifications.publicKey) }));
-  await keep(sub, all);
+  await keep(sub, wants());
   return true;
 }
 export async function turnOff() {
@@ -49,7 +62,7 @@ export async function turnOff() {
 export async function refresh() {
   if (!on || !able || Notification.permission !== "granted") return;
   const sub = await (await worker)?.pushManager.getSubscription();
-  if (sub) await keep(sub, wantsAll());
+  if (sub) await keep(sub, wants());
 }
 
 let token = "";
@@ -62,44 +75,52 @@ export async function send(message) {
 }
 export async function test() {
   const sub = await (await worker)?.pushManager.getSubscription();
-  return send({ kind: "test", device: await deviceId(sub.endpoint), title: "Notifications work", body: "You’ll hear about new songs here." });
+  return send({ kind: "test", device: await deviceId(sub.endpoint), title: "Notifications work", body: "You’ll hear about the songs here." });
 }
 
 /* Small changes are gathered, so setting three keys sends one message, not three.
-   A change made while 3 or more people have the app open goes to everyone, whatever they chose. */
+   Each line says which switches it belongs to, and the Worker gives every device only the lines it chose. */
 const WAIT = 30000;
-const gathered = new Map(); // day → Map(what → line)
+const gathered = new Map(); // day → { dayName, lines: Map(what → { line, kinds }) }
 let timer;
 let online = 0;
 export const setOnline = (n) => (online = n);
-export const crowd = () => online >= 3;
-export function change(day, dayName, what, line) {
+const withCrowd = (kinds) => (online >= 3 ? [...new Set([...kinds, "crowd"])] : kinds);
+const later = () => { clearTimeout(timer); timer = setTimeout(flush, WAIT); };
+/** line: "" takes back a message that hasn't been sent yet. */
+export function change(day, dayName, what, line, kinds) {
   if (!on) return;
-  const g = gathered.get(day) || { dayName, lines: new Map(), crowd: false };
-  if (line) { g.lines.set(what, line); if (crowd()) g.crowd = true; } else g.lines.delete(what);
+  const g = gathered.get(day) || { dayName, lines: new Map() };
+  const before = g.lines.get(what)?.kinds || [];
+  if (line) g.lines.set(what, { line, kinds: withCrowd([...new Set([...before, ...kinds])]) }); else g.lines.delete(what);
   gathered.set(day, g);
-  clearTimeout(timer);
-  timer = setTimeout(flush, WAIT);
+  later();
 }
+export const songsAdded = (message) => send({ ...message, kind: "songs", kinds: withCrowd(["songs"]) });
 /* The set is finished: every song has a singer's key. It waits as well, so a key that is still being
-   tried out isn't announced, and it replaces the smaller messages about that day. */
-const finished = new Map(); // day → { title, body }
+   tried out isn't announced. It replaces the smaller lines about that day on every device that wants it. */
+const finished = new Map(); // day → { title, body, kinds }
 export function ready(day, message) {
-  if (!on) return;
-  finished.set(day, message);
-  clearTimeout(timer);
-  timer = setTimeout(flush, WAIT);
+  if (!on || finished.get(day)?.body === message.body) return; // nothing new: don't start the wait again
+  finished.set(day, { ...message, kinds: withCrowd(message.kinds) });
+  later();
 }
 export const isReady = (day) => finished.has(day);
 export const notReady = (day) => finished.delete(day);
 export function flush() {
   clearTimeout(timer);
-  for (const [day, message] of finished) {
-    gathered.delete(day);
-    send({ kind: "ready", day, ...message }).catch((e) => console.warn(e));
+  for (const day of new Set([...finished.keys(), ...gathered.keys()])) {
+    const main = finished.get(day);
+    const g = gathered.get(day);
+    const parts = [...(g?.lines.values() || [])];
+    if (!main && !parts.length) continue;
+    const rest = { restTitle: `Changes for ${g?.dayName || ""}`.trim(), parts };
+    // title and body on their own are for a Worker that hasn't been updated yet.
+    const message = main ? { kind: "ready", ...main, ...rest }
+      : { kind: parts.some((p) => p.kinds.includes("crowd")) ? "crowd" : "changes", title: rest.restTitle, body: parts.map((p) => p.line).join(". "), kinds: [], ...rest };
+    send({ day, ...message }).catch((e) => console.warn(e));
   }
   finished.clear();
-  for (const [day, g] of gathered) if (g.lines.size) send({ kind: g.crowd ? "crowd" : "changes", day, title: `Changes for ${g.dayName}`, body: [...g.lines.values()].join(". ") }).catch((e) => console.warn(e));
   gathered.clear();
 }
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") flush(); });

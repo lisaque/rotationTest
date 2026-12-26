@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import worker, { signature } from "../notify/worker.js";
+import worker, { noteFor, signature } from "../notify/worker.js";
+import { ALERTS, chosen, DEFAULTS } from "../alerts.js";
 
 const url = (b) => Buffer.from(b).toString("base64url");
 const pair = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
@@ -9,13 +10,14 @@ const phone = await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256
 const p256dh = url(await crypto.subtle.exportKey("raw", phone.publicKey));
 const token = `x.${url(JSON.stringify({ email: "Me@x.org" }))}.y`;
 const s = (stringValue) => ({ stringValue });
-const device = (id, email, endpoint, all = false) => ({ name: `a/devices/${id}`, fields: { email: s(email), endpoint: s(endpoint), p256dh: s(p256dh), auth: s(url(new Uint8Array(16))), all: { booleanValue: all } } });
+const device = (id, email, endpoint, wants) => ({ name: `a/devices/${id}`, fields: { email: s(email), endpoint: s(endpoint), p256dh: s(p256dh), auth: s(url(new Uint8Array(16))), all: { booleanValue: true }, ...(wants ? { wants: { arrayValue: wants.length ? { values: wants.map(s) } : {} } } : {}) } });
 const DEVICES = [
-  device("mine", "me@x.org", "https://fcm.googleapis.com/mine", true),
+  device("mine", "me@x.org", "https://fcm.googleapis.com/mine", ["songs", "keys"]),
   device("ada", "ada@x.org", "https://web.push.apple.com/ada"),
-  device("bo", "bo@x.org", "https://fcm.googleapis.com/bo", true),
-  device("gone", "cy@x.org", "https://fcm.googleapis.com/gone", true),
-  device("bad", "eve@x.org", "https://push.apple.com.evil.example/x", true),
+  device("bo", "bo@x.org", "https://fcm.googleapis.com/bo", [...DEFAULTS, "keys", "order"]),
+  device("gone", "cy@x.org", "https://fcm.googleapis.com/gone", ["ready", "songs", "crowd", "keys"]),
+  device("off", "dee@x.org", "https://fcm.googleapis.com/off", []),
+  device("bad", "eve@x.org", "https://push.apple.com.evil.example/x", ["ready", "songs", "keys"]),
 ];
 const online = (email, at = new Date().toISOString(), away = false) => ({ name: `a/presence/${email}`, fields: { at: { timestampValue: at }, away: { booleanValue: away } } });
 async function call(body, { auth = `Bearer ${token}`, member = true, method = "POST", here = [] } = {}) {
@@ -42,7 +44,25 @@ test("people with the app open get no push: they see it in the app", async () =>
   assert.deepEqual((await call({ kind: "ready", title: "x", day: "2027-01-03" }, { here })).pushed.sort(), ["bo", "gone"]);
 });
 test("a finished set reaches everyone but the sender", async () => assert.deepEqual((await call({ kind: "ready", title: "x", day: "2027-01-03" })).pushed.sort(), ["ada", "bo", "gone"]));
-test("other changes reach only people who asked for them", async () => assert.deepEqual((await call({ kind: "changes", title: "x" })).pushed.sort(), ["bo", "gone"]));
+test("small changes reach only devices that ticked them", async () => {
+  const change = (...kinds) => ({ kind: "changes", title: "x", kinds: [], restTitle: "x", parts: [{ line: "y", kinds }] });
+  assert.deepEqual((await call(change("keys"))).pushed.sort(), ["bo", "gone"]);
+  assert.deepEqual((await call(change("order"))).pushed, ["bo"]);
+  assert.deepEqual((await call(change("lyrics"))).pushed, []);
+  assert.deepEqual((await call(change("rekeyed", "late"))).pushed.sort(), ["ada", "bo"]); // ada never chose, so she has the defaults
+});
+test("each device sees only the lines it chose", () => {
+  const msg = { kind: "ready", day: "2027-01-03", title: "All keys", body: "List", kinds: ["ready"], restTitle: "Changes for Sunday", parts: [{ line: "A: in G", kinds: ["keys"] }, { line: "B removed", kinds: ["removed", "late"] }, { line: "New song order", kinds: ["order"] }] };
+  assert.deepEqual(noteFor(["ready", "keys"], msg), { title: "All keys", body: "List", day: "2027-01-03", tag: "ready-2027-01-03" });
+  assert.deepEqual(noteFor(["keys", "late"], msg), { title: "Changes for Sunday", body: "A: in G. B removed", day: "2027-01-03" });
+  assert.equal(noteFor(["songs", "lyrics"], msg), null); assert.equal(noteFor([], msg), null);
+});
+test("the switches: main ones on at first, everything can be off, unknown ones are dropped", () => {
+  assert.deepEqual(chosen(null), ["ready", "late", "songs", "crowd"]); assert.deepEqual(chosen([]), []);
+  assert.deepEqual(chosen(["lyrics", "nonsense", "ready"]), ["ready", "lyrics"]);
+  assert.deepEqual(noteFor(DEFAULTS, { kind: "songs", title: "x" }).title, "x"); // from an older copy of the app
+  assert.equal(new Set(ALERTS.map((a) => a.id)).size, ALERTS.length);
+});
 test("a test goes only to the sender's own device", async () => {
   assert.deepEqual((await call({ kind: "test", title: "x", device: "mine" })).pushed, ["mine"]);
   assert.deepEqual((await call({ kind: "test", title: "x", device: "ada" })).pushed, []);

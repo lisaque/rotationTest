@@ -14,14 +14,20 @@ The first time you open the app it asks whether you want to hear when Sunday's l
 
 **What you'll hear about**
 
-| Setting | Messages |
+Right after you allow notifications, the app lists every kind with a tick box. Change them any time at the bottom of the app. The choice is per device, so your phone and laptop can differ.
+
+| On at first | Off until you tick it |
 |---|---|
-| New songs and finished sets only | Someone adds songs, or every song on a day has a singer's key |
-| New songs and other changes | Also changed keys and singers, a new order, and removed songs |
+| Every song has its singer's key | A missing singer's key is added |
+| A finished set changes: a song removed, a singer's key changed, or the set cleared | A singer's key changes, also before the set is finished |
+| Songs are added | An original key is added or corrected by a person |
+| Any change while 3 or more people are in the app | Missing lyrics are added |
+| | A song is removed, also before the set is finished |
+| | The song order changes |
 
-You don't get messages about your own changes, or about services that are over. Small changes are gathered for about 30 seconds and sent as one message. When someone sets the last missing singer's key, everyone gets **All keys are set** with the full list. That needs at least 3 songs, or songs added from a playlist. Keys the app finds by itself don't count: only singer's keys set by a person. If a song is added later, it's sent again once that song has a key. If someone removes every song from a day, everyone gets **The set was cleared**. Tapping a message opens that day.
+You don't get messages about your own changes, or about services that are over. Small changes are gathered for about 30 seconds and sent as one message. When someone sets the last missing singer's key, people who left that box ticked get the full list. That needs at least 3 songs, or songs added from a playlist. Keys the app finds by itself don't count: only singer's keys set by a person. If a song is added later, it's sent again once that song has a key. If someone removes every song from a day, they hear that **the set was cleared**. Tapping a message opens that day.
 
-While the app is open, changes by others show up inside it straight away: keys set or changed, original keys found, and songs added, removed or moved. People with the app open don't get a push as well, because they've already seen it. When 3 or more people have the app open at once, as in a rehearsal, every change is pushed to everyone else, whatever they chose. The top of the app shows how many are online.
+While the app is open, changes by others show up inside it straight away: keys set or changed, original keys found, and songs added, removed or moved. People with the app open don't get a push as well, because they've already seen it. When 3 or more people have the app open at once, as in a rehearsal, every change is pushed to everyone who left that box ticked. The top of the app shows how many are online.
 
 ## Plan a service
 
