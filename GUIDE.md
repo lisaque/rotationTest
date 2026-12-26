@@ -132,5 +132,6 @@ In the Firebase console, open **Firestore > Data > members**.
 | "Playlist not opened" | Set the playlist to public or unlisted |
 | "The lyrics service didn't answer" | Press **Try again** |
 | The app looks out of date | Close it completely and open it again. When a new version is out, the app also offers **Update** when you come back to it |
+| Can't install on a Mac or PC | Safari: **File > Add to Dock** (macOS Sonoma or newer). Chrome: the install icon at the end of the address bar. Edge: **… > Apps > Install this site as an app**. Firefox can't install web apps |
 | Too big or too small on a phone | Use **Size on this phone** at the bottom of the app. It starts at 85% and each phone keeps its own choice |
 | A song was removed by mistake | Press **Undo** straight away, or paste its link again. Its original key and lyrics are kept |

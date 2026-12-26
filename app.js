@@ -916,6 +916,15 @@ function drawMost() {
 }
 
 /* ---------- on your phone ---------- */
+/** How to install in this computer's browser, which shows no button of its own for it. */
+function computerInstall() {
+  const ua = navigator.userAgent;
+  if (/Firefox\//.test(ua)) return "Firefox can’t install web apps. Open this page in Chrome, Edge or Safari to install it.";
+  if (/Edg\//.test(ua)) return "Open the … menu, then Apps, then Install this site as an app.";
+  if (/Chrome\//.test(ua)) return "Click the install icon at the right end of the address bar, or open the ⋮ menu, then Cast, save and share, then Install page as app.";
+  if (/Macintosh/.test(ua) && /Safari\//.test(ua)) return "In the menu bar, choose File, then Add to Dock. It needs macOS Sonoma or newer.";
+  return "Use your browser’s menu to install this page as an app, or add it to your bookmarks.";
+}
 async function drawPhone(message = "") {
   const box = [];
   const p = (text) => h("p", { class: "note" }, text);
@@ -923,6 +932,7 @@ async function drawPhone(message = "") {
     if (notify.canInstall()) box.push(h("h2", {}, "Install on this device"), h("button", { type: "button", onclick: () => notify.install() }, "Install Sunday set"));
     else if (notify.apple) box.push(h("h2", {}, "Install on this iPhone"), h("ol", { class: "note" }, h("li", {}, "Open this page in Safari."), h("li", {}, "Tap Share, then Add to Home Screen."), h("li", {}, "Open Sunday set from its new icon and sign in there.")));
     else if (/Android/.test(navigator.userAgent)) box.push(h("h2", {}, "Install on this phone"), p("In Chrome, open the menu and tap Install app or Add to Home screen."));
+    else box.push(h("h2", {}, "Install on this computer"), p(computerInstall()));
   }
   if (notify.on) {
     const act = (work, done, failed) => async (ev) => {
