@@ -93,6 +93,11 @@ export function sameSong(a, b) {
   const shorter = Math.min(aa.size, ab.length);
   return shorter > 0 && ab.filter((w) => aa.has(w)).length >= shorter;
 }
+/** A song the team already confirmed a key for, from another video of the same song and version. */
+export function knownKey(songs, song, videoId) {
+  for (const s of songs) if (s.videoId !== videoId && s.keyState === "checked" && s.originalKey && sameSong(s, song) && sameVersion(s, song)) return s;
+  return null;
+}
 export const sameVersion = (a, b) => {
   const wa = new Set(words(`${a.title} ${a.album || ""}`));
   const wb = new Set(words(`${b.title} ${b.album || ""}`));

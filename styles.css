@@ -175,12 +175,21 @@ button.flush { padding-inline: 0; }
 .tabs a:hover { color: var(--ink); }
 .tabs a[aria-current="page"] { color: var(--ink); border-bottom-color: var(--gold); }
 
-/* Remove straight from the closed row */
-.songs > li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 4px; }
-.songs > li > :not(.row):not(.del) { grid-column: 1 / -1; }
+/* Order and remove straight from the closed row */
+.songs > li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 4px; background: var(--ground); }
+.songs > li > :not(.row):not(.tools) { grid-column: 1 / -1; }
 .songs > li.empty { display: block; }
-button.del { width: 44px; padding: 0; border-color: transparent; color: var(--soft); font-size: 20px; line-height: 1; }
+.tools { display: flex; align-items: center; gap: 2px; }
+.tools button { width: 40px; min-height: 40px; padding: 0; border-color: transparent; color: var(--soft); line-height: 1; }
+.tools button.step { font-size: 14px; }
+button.del { font-size: 20px; }
 button.del:hover:not(:disabled) { border-color: var(--bad); color: var(--bad); }
+.songs .row { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.songs.sorting, .songs.sorting .row { cursor: grabbing; }
+.songs > li.dragging { position: relative; z-index: 5; border-radius: 6px; outline: 2px solid var(--gold); box-shadow: 0 10px 28px rgba(0, 0, 0, .28); }
+@media (max-width: 620px) {
+  .tools { flex-direction: column; gap: 0; }
+}
 
 .most-pick { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 8px; }
 .most-pick select { min-height: 44px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); }

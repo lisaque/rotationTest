@@ -98,3 +98,15 @@ test("songs sung most often, counted once per day", () => {
   assert.deepEqual(got[1].dates, ["2026-10-04", "2026-11-01"]);
   assert.deepEqual(m.mostSung([], "2026-01-01", "2026-12-31"), []);
 });
+test("a confirmed key carries over to another video of the same song", () => {
+  const songs = [
+    { videoId: "aaaaaaaaaaa", title: "Way Maker", artist: "Sinach", originalKey: "E", keyState: "checked" },
+    { videoId: "bbbbbbbbbbb", title: "Way Maker (Live)", artist: "Sinach", originalKey: "D", keyState: "checked" },
+    { videoId: "ccccccccccc", title: "Goodness of God", artist: "Bethel Music", originalKey: "A♭", keyState: "listed" },
+  ];
+  assert.equal(m.knownKey(songs, { title: "Way Maker", artist: "Sinach" }, "zzzzzzzzzzz")?.originalKey, "E");
+  assert.equal(m.knownKey(songs, { title: "Way Maker (Live)", artist: "Sinach" }, "zzzzzzzzzzz")?.originalKey, "D");
+  assert.equal(m.knownKey(songs, { title: "Goodness of God", artist: "Bethel Music" }, "zzzzzzzzzzz"), null, "only checked keys");
+  assert.equal(m.knownKey(songs, { title: "Way Maker", artist: "Sinach" }, "aaaaaaaaaaa"), null, "not from itself");
+  assert.equal(m.knownKey(songs, { title: "Way Maker", artist: "Someone Else" }, "zzzzzzzzzzz"), null);
+});

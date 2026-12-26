@@ -177,6 +177,9 @@ async function saveNew(id, info) {
 async function keepSong(id, r, more) {
   const none = { spotify: null, apple: null, deezer: null, tidal: null };
   const song = { title: r.title, artist: r.artist, album: r.album, seconds: r.seconds, art: r.art, lyrics: null, links: { ...none, ...(r.apple ? { apple: r.apple } : {}) }, ...more };
+  // Sung before from another video: start from the key the team confirmed, and who sang it in what.
+  const twin = r.title && S.songs.get(id)?.keyState !== "checked" && m.knownKey(S.songs.values(), r, id);
+  if (twin) Object.assign(song, { originalKey: twin.originalKey, keyState: "checked", keyBy: twin.keyBy || null, keyUrl: null, keyFrom: twin.videoId, keyTried: true, lastKeys: { ...(twin.lastKeys || {}), ...(song.lastKeys || {}) } });
   if (!(await save(() => store.putSong(id, song)))) return false;
   S.songs.set(id, { ...S.songs.get(id), ...song, videoId: id });
   return true;
@@ -376,7 +379,7 @@ async function find(id, part) {
       const hit = await look.deezer(song);
       if (hit) await store.putSong(id, { title: song.title, links: { deezer: hit.link } });
     }
-    if (part === "key") {
+    if (part === "key" && (S.songs.get(id) || song).keyState !== "checked") {
       const keyFound = await look.keySources(song, S.getSongKey);
       const { key, state } = m.settle(keyFound);
       const now = S.songs.get(id) || song;
@@ -430,6 +433,7 @@ function draw() {
   const at = document.activeElement;
   // Someone else's change never wipes what you are typing: it is drawn when you leave the field.
   if (at && $("songs").contains(at) && at.matches("input, textarea")) { pending = true; return; }
+  if (drag) { pending = true; return; }
   pending = false;
   const focus = at?.id;
   drawCalendar(); drawHead();
@@ -444,15 +448,19 @@ function row(e, i) {
   const song = songOf(e);
   const open = S.open === e.id;
   const waiting = S.busy[e.videoId]?.key;
-  return h("li", {},
-    h("button", { id: `row-${e.id}`, type: "button", class: "row", "aria-expanded": String(open), onclick: () => { S.open = open ? null : e.id; S.editing = null; draw(); } },
+  const last = ofDay().length - 1;
+  return h("li", { "data-id": e.id },
+    h("button", { id: `row-${e.id}`, type: "button", class: "row", "aria-expanded": String(open), onpointerdown: (ev) => grab(ev, e.id), onclick: () => { if (dropped) return; S.open = open ? null : e.id; S.editing = null; draw(); } },
       h("span", { class: "n" }, String(i + 1)),
-      h("img", { src: thumb(e.videoId), alt: "", loading: "lazy" }),
+      h("img", { src: thumb(e.videoId), alt: "", loading: "lazy", draggable: "false" }),
       h("span", { class: "name" }, h("b", {}, song.title), h("span", {}, song.artist || "Artist not known"), song.named === "check" ? h("span", { class: "check" }, "Check the name") : ""),
       h("span", { class: "keys" },
         h("span", {}, h("small", {}, song.keyState === "listed" ? "Original?" : "Original"), song.originalKey ? h("strong", {}, song.originalKey) : h("em", {}, waiting ? "…" : "not set")),
         h("span", { class: `sung${e.singerKey ? " has" : ""}` }, h("small", {}, e.singer || "Singer"), e.singerKey ? h("strong", {}, e.singerKey) : h("em", {}, "not set")))),
-    open ? "" : h("button", { id: `del-${e.id}`, type: "button", class: "del", title: "Remove from this day", "aria-label": `Remove ${song.title} from this day`, onclick: () => remove(e, song) }, "✕"),
+    open ? "" : h("div", { class: "tools" },
+      h("button", { id: `mu-${e.id}`, type: "button", class: "step", title: "Move up", "aria-label": `Move ${song.title} up`, disabled: i === 0, onclick: () => moveTo(e, i - 1) }, "▲"),
+      h("button", { id: `md-${e.id}`, type: "button", class: "step", title: "Move down", "aria-label": `Move ${song.title} down`, disabled: i === last, onclick: () => moveTo(e, i + 1) }, "▼"),
+      h("button", { id: `del-${e.id}`, type: "button", class: "del", title: "Remove from this day", "aria-label": `Remove ${song.title} from this day`, onclick: () => remove(e, song) }, "✕")),
     open ? detail(e, song) : "");
 }
 
@@ -485,9 +493,12 @@ function detail(e, song) {
     if (key) tellChange(e.date, `ok${id}`, `${song.title}: original key ${key}`);
     return put({ originalKey: key, keyState: key ? "checked" : null, keyBy: key ? S.me.name || null : null, keyUrl: null });
   };
-  const setSinger = (singer, singerKey) => {
+  // Whoever sets the key that day is the one singing it; their name is kept with the key.
+  const me = S.me?.name || "";
+  const setSinger = (singerKey) => {
+    const singer = singerKey ? me : "";
     save(() => store.putEntry(e.id, { singer, singerKey }));
-    if (singer || singerKey) tellChange(e.date, `s${e.id}`, `${song.title}: ${[singer, singerKey && `in ${singerKey}`].filter(Boolean).join(" ")}`);
+    if (singerKey) tellChange(e.date, `s${e.id}`, `${song.title}: ${[singer, `in ${singerKey}`].filter(Boolean).join(" ")}`);
     if (singer && singerKey) put({ lastKeys: { [singer]: singerKey } });
   };
   const failed = S.failed[id] || {};
@@ -495,6 +506,7 @@ function detail(e, song) {
   const retry = (part) => (failed[part] ? h("p", { class: "bad" }, `${failed[part]} `, h("button", { type: "button", class: "plain", onclick: () => { find(id, part); } }, "Try again")) : "");
   const heard = song.keyFound || [];
   const keyNote = busy.key ? "Listening to the recording…"
+    : song.keyState === "checked" && song.keyFrom ? `Known from another video of this song${song.keyBy ? `, checked by ${song.keyBy}` : ""}. Play the chord against this video if it might be in another key.`
     : song.keyState === "checked" ? (song.keyBy ? `Checked by ${song.keyBy}.` : "Checked by the team.")
     : song.keyState === "agreed" ? "Found automatically: the recording and the published key agree."
     : song.keyState === "listed" ? heard.some((x) => x.published) ? "Published online, not checked yet. Play the chord against the video before you confirm it." : "Heard in the recording, not checked yet. Play the chord against the video before you confirm it."
@@ -504,8 +516,9 @@ function detail(e, song) {
     : "Play the video, find the 1, and set it here.";
   const minor = song.originalKey && heard.some((x) => x.key === song.originalKey && x.minor);
   // One step up or down from the key this song is sung in, or from the original.
-  const step = (n) => { const k = m.moved(e.singerKey || song.originalKey, n); play(k); setSinger(e.singer || "", k); };
+  const step = (n) => { const k = m.moved(e.singerKey || song.originalKey, n); play(k); setSinger(k); };
   const last = Object.entries(song.lastKeys || {}).filter(([name, k]) => k && name !== e.singer);
+  const mine = me && song.lastKeys?.[me];
   const move = shift(song, e);
 
   return h("div", { class: "detail" },
@@ -525,15 +538,14 @@ function detail(e, song) {
         heard.length ? h("ul", { class: "found" }, heard.map((x) => h("li", {}, h("strong", {}, x.key), /^https:\/\//.test(x.url || "") ? h("a", { href: x.url, target: "_blank", rel: "noopener" }, x.from) : x.from, x.clear ? "" : " (not clear)"))) : "",
         retry("key"),
         busy.key || failed.key || song.keyState === "checked" ? "" : h("button", { id: `kf-${e.id}`, type: "button", class: "plain flush", onclick: () => find(id, "key") }, "Find the key again")),
-      h("div", {}, h("h3", {}, "Singer and key that day"),
-        h("input", { id: `si-${e.id}`, "aria-label": "Singer", placeholder: "Singer’s name", value: e.singer || "", list: "singers", maxlength: 60, autocomplete: "off",
-          onchange: (ev) => { const name = ev.target.value.trim(); setSinger(name, e.singerKey || song.lastKeys?.[name] || null); } }),
-        h("div", { class: "pair" }, keySelect(`sk-${e.id}`, "Singer’s key", e.singerKey, (k) => setSinger(e.singer || "", k)),
+      h("div", {}, h("h3", {}, "Singer’s key that day"),
+        h("p", { class: "note" }, e.singerKey ? (e.singer ? `Set by ${e.singer}${e.singer === me ? " (you)" : ""}.` : "Set by the team.") : "Choose the key you’ll sing it in. Your name is kept with it."),
+        h("div", { class: "pair" }, keySelect(`sk-${e.id}`, "Singer’s key", e.singerKey, setSinger),
           h("button", { id: `sp-${e.id}`, type: "button", disabled: !e.singerKey, onclick: () => play(e.singerKey) }, "Play chord")),
         e.singerKey || song.originalKey ? h("div", { class: "steps" }, h("button", { id: `s-${e.id}`, type: "button", "aria-label": "One semitone lower", onclick: () => step(-1) }, "− 1"), h("button", { id: `s+${e.id}`, type: "button", "aria-label": "One semitone higher", onclick: () => step(1) }, "+ 1")) : "",
         move ? h("p", { class: "note" }, move) : "",
-        last.length ? h("p", { class: "note" }, `Sung before: ${last.map(([n, k]) => `${n} in ${k}`).join(", ")}.`) : "",
-        h("datalist", { id: "singers" }, singers().map((n) => h("option", { value: n }))))),
+        mine && (mine !== e.singerKey || e.singer !== me) ? h("button", { id: `my-${e.id}`, type: "button", class: "plain flush", onclick: () => { play(mine); setSinger(mine); } }, `Use my last key, ${mine}`) : "",
+        last.length ? h("p", { class: "note" }, `Sung before: ${last.map(([n, k]) => `${n} in ${k}`).join(", ")}.`) : "")),
     lyricsBlock(e, song, put, busy, retry),
     linksBlock(e, song, put, retry),
     h("div", { class: "actions" }, moves(e), h("button", { id: `rm-${e.id}`, type: "button", class: "plain bad", onclick: () => remove(e, song) }, "Remove from this day")));
@@ -543,7 +555,6 @@ function shift(song, e) {
   const text = m.shiftText(song.originalKey, e.singerKey);
   return text === "same key" ? "Same as the original." : `${text[0].toUpperCase()}${text.slice(1)}, from ${song.originalKey} to ${e.singerKey}.`;
 }
-const singers = () => [...new Set([...S.songs.values()].flatMap((s) => Object.keys(s.lastKeys || {})).concat(S.entries.map((e) => e.singer).filter(Boolean)))].sort();
 
 function lyricsBlock(e, song, put, busy, retry) {
   const l = song.lyrics;
@@ -603,20 +614,84 @@ function linksBlock(e, song, put, retry) {
     h("form", { class: "add-row", style: "margin-top:10px", onsubmit: add }, field, h("button", {}, "Save link")));
 }
 
+/** Saves a new order for the chosen day, given entry ids from first to last. */
+function setOrder(ids) {
+  const now = ofDay().map((x) => x.id);
+  if (ids.length !== now.length || ids.every((id, n) => id === now[n])) return draw();
+  // Shown at once; the shared list confirms it a moment later.
+  ids.forEach((id, n) => { const x = S.entries.find((y) => y.id === id); if (x) x.order = n + 1; });
+  draw();
+  save(() => store.reorder(ids.map((id, n) => [id, n + 1])));
+  tellChange(S.day, "order", "New song order");
+}
+function moveTo(e, j) {
+  const ids = ofDay().map((x) => x.id);
+  const i = ids.indexOf(e.id);
+  if (i < 0 || j < 0 || j >= ids.length) return;
+  ids.splice(j, 0, ...ids.splice(i, 1));
+  setOrder(ids);
+  // Keep the keyboard on the song that moved.
+  setTimeout(() => { const b = $(`${j < i ? "mu" : "md"}-${e.id}`); (b && !b.disabled ? b : $(`row-${e.id}`))?.focus({ preventScroll: true }); });
+}
 function moves(e) {
   const rows = ofDay();
   const i = rows.findIndex((x) => x.id === e.id);
-  const swap = (j) => {
-    const ids = rows.map((x) => x.id);
-    [ids[i], ids[j]] = [ids[j], ids[i]];
-    save(() => store.reorder(ids.map((id, n) => [id, n + 1])));
-    tellChange(e.date, "order", "New song order");
-  };
   return [
-    h("button", { id: `up-${e.id}`, type: "button", disabled: i <= 0, onclick: () => swap(i - 1) }, "Move up"),
-    h("button", { id: `dn-${e.id}`, type: "button", disabled: i >= rows.length - 1, onclick: () => swap(i + 1) }, "Move down"),
+    h("button", { id: `up-${e.id}`, type: "button", disabled: i <= 0, onclick: () => moveTo(e, i - 1) }, "Move up"),
+    h("button", { id: `dn-${e.id}`, type: "button", disabled: i >= rows.length - 1, onclick: () => moveTo(e, i + 1) }, "Move down"),
   ];
 }
+
+/* Dragging a closed row: a mouse drags as soon as it moves, a finger after holding still for a moment,
+   so that a normal swipe still scrolls the page. */
+let drag = null;
+let dropped = false;
+function grab(ev, id) {
+  if (ev.button > 0 || S.open === id || ofDay().length < 2) return;
+  const li = ev.currentTarget.closest("li");
+  const d = { id, li, pointer: ev.pointerId, y0: ev.clientY, x0: ev.clientX, on: false, mouse: ev.pointerType === "mouse", timer: 0 };
+  const start = () => {
+    d.on = true; drag = d;
+    d.top0 = li.offsetTop;
+    li.classList.add("dragging");
+    $("songs").classList.add("sorting");
+    navigator.vibrate?.(12);
+  };
+  const move = (e) => {
+    if (e.pointerId !== d.pointer) return;
+    if (!d.on) {
+      const far = Math.hypot(e.clientX - d.x0, e.clientY - d.y0) > 8;
+      if (!far) return;
+      if (!d.mouse) return end();
+      start();
+    }
+    e.preventDefault();
+    // Move the row past its neighbours as it crosses their middles.
+    for (let n = li.previousElementSibling; n && e.clientY < n.getBoundingClientRect().top + n.offsetHeight / 2; n = li.previousElementSibling) li.after(n);
+    for (let n = li.nextElementSibling; n && e.clientY > n.getBoundingClientRect().top + n.offsetHeight / 2; n = li.nextElementSibling) li.before(n);
+    li.style.transform = `translateY(${e.clientY - d.y0 - (li.offsetTop - d.top0)}px)`;
+    if (e.clientY < 60) scrollBy(0, -14); else if (e.clientY > innerHeight - 60) scrollBy(0, 14);
+  };
+  const end = () => {
+    clearTimeout(d.timer);
+    removeEventListener("pointermove", move);
+    removeEventListener("pointerup", end);
+    removeEventListener("pointercancel", end);
+    if (!d.on) return;
+    li.classList.remove("dragging"); li.style.transform = "";
+    $("songs").classList.remove("sorting");
+    drag = null;
+    // The click that follows a drop shouldn't open the song.
+    dropped = true; setTimeout(() => (dropped = false), 50);
+    setOrder([...$("songs").children].map((x) => x.dataset.id).filter(Boolean));
+  };
+  if (!d.mouse) d.timer = setTimeout(start, 350);
+  addEventListener("pointermove", move, { passive: false });
+  addEventListener("pointerup", end);
+  addEventListener("pointercancel", end);
+}
+// Once a finger has picked a song up, the page stays still under it.
+document.addEventListener("touchmove", (e) => { if (drag) e.preventDefault(); }, { passive: false });
 async function remove(e, song) {
   const { id, date, videoId, order, singer, singerKey } = e;
   if (!(await save(() => store.removeEntry(id)))) return;
@@ -781,11 +856,11 @@ store.onUser(async (me) => {
   S.me = me;
   stopSongs(); stopEntries(); stopMost(); watching = "";
   $("who").replaceChildren(...(shared && me ? [me.name, out()] : []));
-  if (!me) return gate("Songs for Sunday", "For the Solid Rock worship team. Sign in with the email your team lead added.", h("div", { class: "stack", style: "width:100%;justify-items:start" },
+  if (!me) return gate("Songs for Sunday", "For the Solid Rock worship team. Sign in with the email the SRFM worship team added for you.", h("div", { class: "stack", style: "width:100%;justify-items:start" },
     h("button", { type: "button", class: "gold", onclick: () => store.signIn().catch((e) => { if (!/popup-closed|cancelled/.test(e.code)) toast(TROUBLE[e.code] || "Sign-in didn’t work. Use an email and password instead."); }) }, "Sign in with Google"), signInForm()));
   if (me.unconfirmed) return confirmEmail(me);
   if (me.error) return gate("Not loaded", me.error, out());
-  if (!me.member) return gate("Not on the list yet", `Ask your team lead to add ${me.email}, then reload this page.`, out());
+  if (!me.member) return gate("Not on the list yet", `Ask the SRFM worship team to add ${me.email}, then reload this page.`, out());
   $("gate").hidden = true; $("app").hidden = false;
   store.lookupKey().then((k) => (S.getSongKey = k)).catch(() => {});
   drawPhone();

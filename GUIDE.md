@@ -29,7 +29,9 @@ You don't get messages about your own changes, or about services that are over. 
    - **Playlist link:** tick the songs you want, then add them. The playlist must be public or unlisted.
 3. **Check the name** if a song is marked **Check the name**. Open it, then press **Name is right** or **Change song or artist**.
 4. **Check the original key.** The app finds it by listening to a short clip of the recording. **Original?** means nobody has confirmed it yet: play the video, press **Play chord** to compare, then press **Confirm** or choose another key. If it says "not set", the sources disagreed or the clip wasn't clear.
-5. **Set the singer and their key.** Use **− 1** and **+ 1** to try the next key down or up; each press plays the chord. The app shows how far it is from the original, and suggests the same key the next time that singer has the song.
+5. **Set your key.** Whoever chooses the singer's key is saved as the singer, so there's no name to type. Use **− 1** and **+ 1** to try the next key down or up; each press plays the chord. The app shows how far it is from the original, and offers **Use my last key** when you've sung the song before.
+
+Keys are remembered. A confirmed original key stays with the song, and carries over when the same song is added from another video. A live or acoustic version doesn't count as the same, because it may be in another key.
 6. **Put the songs in order** with **Move up** and **Move down**.
 7. **Share it.** Press **Copy the set** or **Send to WhatsApp**.
 
