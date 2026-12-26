@@ -122,15 +122,31 @@ async function applePreview(song) {
   return d.results?.[0]?.previewUrl || "";
 }
 
-/** Listens to a clip and works out its key. The sound is only held in memory while that happens. */
-async function hear(url) {
+/** A clip as one channel at `rate` samples per second. */
+async function decode(url, rate) {
   const res = await fetch(url, { signal: AbortSignal.timeout(20000) });
   if (!res.ok) throw new Error(`clip answered ${res.status}`);
   const data = await res.arrayBuffer();
   const Offline = window.OfflineAudioContext || window.webkitOfflineAudioContext;
-  const sound = await new Offline(1, RATE, RATE).decodeAudioData(data); // also converts to RATE
+  const sound = await new Offline(1, rate, rate).decodeAudioData(data); // also converts to the rate
   const mono = new Float32Array(sound.length);
   for (let c = 0; c < sound.numberOfChannels; c++) sound.getChannelData(c).forEach((v, i) => (mono[i] += v / sound.numberOfChannels));
+  return mono;
+}
+/** The 30-second clip of this song's recording, from Apple or else Deezer, as one channel at `rate`. null if there is none. */
+export async function clip(song, rate) {
+  for (const getUrl of [() => applePreview(song), async () => (await deezer(song))?.preview]) {
+    try {
+      const url = await getUrl();
+      if (url) return await decode(url, rate);
+    } catch (e) { console.warn(e); }
+  }
+  return null;
+}
+
+/** Listens to a clip and works out its key. The sound is only held in memory while that happens. */
+async function hear(url) {
+  const mono = await decode(url, RATE);
   return new Promise((resolve, reject) => {
     const worker = new Worker("keyworker.js", { type: "module" });
     const end = (fn, v) => { clearTimeout(timer); worker.terminate(); fn(v); };

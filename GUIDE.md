@@ -29,7 +29,7 @@ You don't get messages about your own changes, or about services that are over. 
    - **Playlist link:** tick the songs you want, then add them. The playlist must be public or unlisted.
 3. **Check the name** if a song is marked **Check the name**. Open it, then press **Name is right** or **Change song or artist**.
 4. **Check the original key.** The app finds it by listening to a short clip of the recording. **Original?** means nobody has confirmed it yet: play the video, press **Play chord** to compare, then press **Confirm** or choose another key. If it says "not set", the sources disagreed or the clip wasn't clear.
-5. **Set your key.** Whoever chooses the singer's key is saved as the singer, so there's no name to type. Use **− 1** and **+ 1** to try the next key down or up; each press plays the chord. The app shows how far it is from the original, and offers **Use my last key** when you've sung the song before.
+5. **Set your key.** Whoever chooses the singer's key is saved as the singer, so there's no name to type. Use **− 1** and **+ 1** to try the next key down or up; each press plays the chord. The app shows how far it is from the original, and offers **Use my last key** when you've sung the song before. Press **Hear it in …** to play 30 seconds of the recording moved into that key, at normal speed. It works in the installed app on iPhone and Android too.
 
 Keys are remembered. A confirmed original key stays with the song, and carries over when the same song is added from another video. A live or acoustic version doesn't count as the same, because it may be in another key.
 6. **Put the songs in order.** Drag a song with the mouse, or press and hold it with a finger and then drag. The **▲** and **▼** on each row work too.
@@ -99,6 +99,7 @@ In the Firebase console, open **Firestore > Data > members**.
 | `app.js` | The screens and buttons |
 | `music.js` | Dates, links, song matching and keys |
 | `keyfinder.js`, `keyworker.js` | Work out a key from the sound |
+| `pitch.js`, `pitchworker.js` | Move a clip into the singer's key |
 | `lookup.js` | Requests to YouTube, Apple Music, Deezer, LRCLIB and GetSongBPM |
 | `youtube.js` | Reads playlists |
 | `store.js` | Saves and loads the shared data, and signs people in |

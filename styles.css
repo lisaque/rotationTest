@@ -175,6 +175,8 @@ button.flush { padding-inline: 0; }
 .tabs a:hover { color: var(--ink); }
 .tabs a[aria-current="page"] { color: var(--ink); border-bottom-color: var(--gold); }
 
+.clip { display: grid; gap: 6px; justify-items: start; margin-top: 6px; }
+
 /* Order and remove straight from the closed row */
 .songs > li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 4px; background: var(--ground); }
 .songs > li > :not(.row):not(.tools) { grid-column: 1 / -1; }

@@ -21,7 +21,7 @@ const SCALE = [1, 0, 1, 0, 1, 0.9, 0, 1, 0, 1, 0, 0.8]; // the seven notes that 
 const BELOW = [[0, 1], [12, 0.6], [19.02, 0.36], [24, 0.22], [27.86, 0.13]];
 
 /** Plain radix-2 FFT, in place. */
-function fft(re, im) {
+export function fft(re, im) {
   const n = re.length;
   for (let i = 1, j = 0; i < n; i++) {
     let bit = n >> 1;

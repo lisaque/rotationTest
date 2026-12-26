@@ -26,6 +26,7 @@ const S = {
   versions: {}, // videoId → other lyrics to choose from
   editing: null,
   view: "set", // "set" for the chosen day, "most" for the songs sung most
+  clip: {},     // entry id → "loading", "playing" or a message about the clip in the singer's key
   most: { months: 3, entries: [], loaded: false },
 };
 const weekday = (d) => d.toLocaleDateString("en-GB", { weekday: "long" });
@@ -471,6 +472,74 @@ function keySelect(id, label, value, onpick) {
   return el;
 }
 let audio;
+/* The recording's 30-second clip, moved from the original key into the singer's key. */
+const CLIP_RATE = 32000;
+const clips = new Map(); // "videoId:semitones" → AudioBuffer, kept while the page is open
+let clipNow = null;      // { entry, source }
+function stopClip() {
+  if (!clipNow) return;
+  const { entry, source } = clipNow;
+  clipNow = null;
+  source.onended = null;
+  try { source.stop(); } catch { /* already over */ }
+  delete S.clip[entry];
+}
+function moved(samples, semitones) {
+  return new Promise((resolve, reject) => {
+    const worker = new Worker("pitchworker.js", { type: "module" });
+    const end = (fn, v) => { clearTimeout(timer); worker.terminate(); fn(v); };
+    const timer = setTimeout(() => end(reject, new Error("took too long")), 60000);
+    worker.onmessage = (ev) => end(resolve, ev.data);
+    worker.onerror = () => end(reject, new Error("pitch shift failed"));
+    worker.postMessage({ samples, semitones }, [samples.buffer]);
+  });
+}
+async function hearClip(e, song) {
+  const was = clipNow?.entry;
+  stopClip();
+  if (was === e.id) return draw();
+  // The sound has to be allowed while the tap is still happening, especially on iPhones.
+  audio ||= new (window.AudioContext || window.webkitAudioContext)();
+  audio.resume();
+  const n = m.shift(song.originalKey, e.singerKey) || 0;
+  const name = `${e.videoId}:${n}`;
+  S.clip[e.id] = "loading"; draw();
+  try {
+    if (!clips.has(name)) {
+      const samples = await look.clip(song, CLIP_RATE);
+      if (!samples) { S.clip[e.id] = "No clip of this recording was found on Apple Music or Deezer."; return draw(); }
+      const out = n ? await moved(samples, n) : samples;
+      const buffer = audio.createBuffer(1, out.length, CLIP_RATE);
+      buffer.copyToChannel(out, 0);
+      clips.set(name, buffer);
+    }
+    if (S.clip[e.id] !== "loading") return; // stopped or replaced meanwhile
+    stopClip();
+    const source = audio.createBufferSource();
+    const gain = audio.createGain();
+    gain.gain.value = 0.9;
+    source.buffer = clips.get(name);
+    source.connect(gain).connect(audio.destination);
+    source.onended = () => { if (clipNow?.source === source) { clipNow = null; delete S.clip[e.id]; draw(); } };
+    source.start();
+    clipNow = { entry: e.id, source };
+    S.clip[e.id] = "playing";
+  } catch (err) {
+    console.warn(err);
+    S.clip[e.id] = "The clip couldn’t be played. Check the connection and try again.";
+  }
+  draw();
+}
+function clipButton(e, song) {
+  const state = S.clip[e.id];
+  const n = m.shift(song.originalKey, e.singerKey) || 0;
+  const label = state === "playing" ? "Stop the clip" : state === "loading" ? "Preparing the clip…" : n ? `Hear it in ${e.singerKey}` : "Hear the recording";
+  return h("div", { class: "clip" },
+    h("button", { id: `hc-${e.id}`, type: "button", disabled: state === "loading", onclick: () => hearClip(e, song) }, label),
+    h("p", { class: state && !["loading", "playing"].includes(state) ? "note bad" : "note" },
+      state && !["loading", "playing"].includes(state) ? state
+        : n ? `30 seconds of the recording, moved ${m.shiftText(song.originalKey, e.singerKey)} from ${song.originalKey}. Changing the pitch can make it sound a little hollow.` : "30 seconds of the recording, in its own key."));
+}
 function play(key) {
   audio ||= new (window.AudioContext || window.webkitAudioContext)();
   audio.resume();
@@ -544,6 +613,7 @@ function detail(e, song) {
           h("button", { id: `sp-${e.id}`, type: "button", disabled: !e.singerKey, onclick: () => play(e.singerKey) }, "Play chord")),
         e.singerKey || song.originalKey ? h("div", { class: "steps" }, h("button", { id: `s-${e.id}`, type: "button", "aria-label": "One semitone lower", onclick: () => step(-1) }, "− 1"), h("button", { id: `s+${e.id}`, type: "button", "aria-label": "One semitone higher", onclick: () => step(1) }, "+ 1")) : "",
         move ? h("p", { class: "note" }, move) : "",
+        song.originalKey && e.singerKey ? clipButton(e, song) : "",
         mine && (mine !== e.singerKey || e.singer !== me) ? h("button", { id: `my-${e.id}`, type: "button", class: "plain flush", onclick: () => { play(mine); setSinger(mine); } }, `Use my last key, ${mine}`) : "",
         last.length ? h("p", { class: "note" }, `Sung before: ${last.map(([n, k]) => `${n} in ${k}`).join(", ")}.`) : "")),
     lyricsBlock(e, song, put, busy, retry),

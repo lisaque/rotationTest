@@ -88,6 +88,8 @@ Request a free API key at https://getsongbpm.com/api, giving your page's address
 | Singer's key | Your team | |
 | Streaming links | Apple Music and Deezer, when the recording matches | Labelled "Search results" |
 
+**Hear it in …** plays the same 30-second clip moved into the singer's key with a phase vocoder (`pitch.js`, run in `pitchworker.js`). The speed stays the same; big moves can sound a little hollow. The clip is held in memory only while the page is open.
+
 The key found is that of the released recording. A live video can be in another key, and a song that changes key only gets one. Clips are held in memory while they are analysed and never saved.
 
 ## Lyrics and copyright
