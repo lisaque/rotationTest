@@ -472,10 +472,13 @@ function keySelect(id, label, value, onpick) {
   return el;
 }
 let audio;
-/* The recording's 30-second clip, moved from the original key into the singer's key. */
+/* The recording's 30-second clip, moved from the original key into the singer's key.
+   Changing the key while it plays carries on from the same moment in the new key. */
 const CLIP_RATE = 32000;
-const clips = new Map(); // "videoId:semitones" → AudioBuffer, kept while the page is open
-let clipNow = null;      // { entry, source }
+const raw = new Map();    // videoId → the clip as it was recorded, one channel
+const clips = new Map();  // "videoId:semitones" → AudioBuffer, kept while the page is open
+const making = new Map(); // "videoId:semitones" → Promise of that AudioBuffer
+let clipNow = null;       // { entry, videoId, n, want, source, gain, startedAt, offset }
 function stopClip() {
   if (!clipNow) return;
   const { entry, source } = clipNow;
@@ -494,6 +497,53 @@ function moved(samples, semitones) {
     worker.postMessage({ samples, semitones }, [samples.buffer]);
   });
 }
+/** The clip moved by n semitones, made once and shared. null if the recording has no clip. */
+function clipIn(song, n) {
+  const name = `${song.videoId}:${n}`;
+  if (clips.has(name)) return Promise.resolve(clips.get(name));
+  if (!making.has(name)) {
+    making.set(name, (async () => {
+      if (!raw.has(song.videoId)) raw.set(song.videoId, await look.clip(song, CLIP_RATE));
+      const samples = raw.get(song.videoId);
+      if (!samples) { raw.delete(song.videoId); return null; }
+      const out = n ? await moved(samples.slice(), n) : samples;
+      const buffer = audio.createBuffer(1, out.length, CLIP_RATE);
+      buffer.copyToChannel(out, 0);
+      clips.set(name, buffer);
+      return buffer;
+    })().finally(() => making.delete(name)));
+  }
+  return making.get(name);
+}
+const semis = (song, key) => m.shift(song.originalKey, key) || 0;
+/** Gets the keys one step up and down ready, one after the other, so − 1 and + 1 change at once. */
+async function warmNeighbours(song, key) {
+  for (const k of [m.moved(key, 1), m.moved(key, -1)]) {
+    if (!clipNow || clipNow.videoId !== song.videoId) return;
+    await clipIn(song, semis(song, k)).catch(() => {});
+  }
+}
+/** Starts a buffer from `at` seconds, fading in, and fades out whatever was playing. */
+function startAt(e, song, n, buffer, at) {
+  const old = clipNow;
+  const now = audio.currentTime;
+  const gain = audio.createGain();
+  const source = audio.createBufferSource();
+  source.buffer = buffer;
+  source.connect(gain).connect(audio.destination);
+  gain.gain.setValueAtTime(old ? 0.0001 : 0.9, now);
+  if (old) gain.gain.exponentialRampToValueAtTime(0.9, now + 0.08);
+  source.onended = () => { if (clipNow?.source === source) { clipNow = null; delete S.clip[e.id]; draw(); } };
+  source.start(now, at);
+  if (old) {
+    old.source.onended = null;
+    old.gain.gain.setValueAtTime(old.gain.gain.value, now);
+    old.gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.08);
+    try { old.source.stop(now + 0.1); } catch { /* already over */ }
+  }
+  clipNow = { entry: e.id, videoId: song.videoId, n, want: n, source, gain, startedAt: now, offset: at };
+  S.clip[e.id] = "playing";
+}
 async function hearClip(e, song) {
   const was = clipNow?.entry;
   stopClip();
@@ -501,44 +551,58 @@ async function hearClip(e, song) {
   // The sound has to be allowed while the tap is still happening, especially on iPhones.
   audio ||= new (window.AudioContext || window.webkitAudioContext)();
   audio.resume();
-  const n = m.shift(song.originalKey, e.singerKey) || 0;
-  const name = `${e.videoId}:${n}`;
+  const n = semis(song, e.singerKey);
   S.clip[e.id] = "loading"; draw();
   try {
-    if (!clips.has(name)) {
-      const samples = await look.clip(song, CLIP_RATE);
-      if (!samples) { S.clip[e.id] = "No clip of this recording was found on Apple Music or Deezer."; return draw(); }
-      const out = n ? await moved(samples, n) : samples;
-      const buffer = audio.createBuffer(1, out.length, CLIP_RATE);
-      buffer.copyToChannel(out, 0);
-      clips.set(name, buffer);
-    }
+    const buffer = await clipIn(song, n);
     if (S.clip[e.id] !== "loading") return; // stopped or replaced meanwhile
+    if (!buffer) { S.clip[e.id] = "No clip of this recording was found on Apple Music or Deezer."; return draw(); }
     stopClip();
-    const source = audio.createBufferSource();
-    const gain = audio.createGain();
-    gain.gain.value = 0.9;
-    source.buffer = clips.get(name);
-    source.connect(gain).connect(audio.destination);
-    source.onended = () => { if (clipNow?.source === source) { clipNow = null; delete S.clip[e.id]; draw(); } };
-    source.start();
-    clipNow = { entry: e.id, source };
-    S.clip[e.id] = "playing";
+    startAt(e, song, n, buffer, 0);
+    draw();
+    warmNeighbours(song, e.singerKey);
   } catch (err) {
     console.warn(err);
     S.clip[e.id] = "The clip couldn’t be played. Check the connection and try again.";
+    draw();
   }
-  draw();
+}
+/** The singer's key changed while the clip plays: carry on from the same moment in the new key. */
+async function retune(e, song, key) {
+  if (clipNow?.entry !== e.id) return;
+  const n = semis(song, key);
+  clipNow.want = n;
+  if (n === clipNow.n) { S.clip[e.id] = "playing"; return draw(); }
+  if (!clips.has(`${song.videoId}:${n}`)) { S.clip[e.id] = `moving:${key}`; draw(); }
+  try {
+    const buffer = await clipIn(song, n);
+    const now = clipNow;
+    if (!buffer || now?.entry !== e.id || now.want !== n) return; // stopped, or another key was chosen meanwhile
+    const at = now.offset + (audio.currentTime - now.startedAt);
+    if (at >= buffer.duration - 0.2) { stopClip(); return draw(); }
+    startAt(e, song, n, buffer, at);
+    draw();
+    warmNeighbours(song, key);
+  } catch (err) {
+    console.warn(err);
+    if (clipNow?.entry === e.id) { S.clip[e.id] = "playing"; draw(); }
+  }
 }
 function clipButton(e, song) {
-  const state = S.clip[e.id];
-  const n = m.shift(song.originalKey, e.singerKey) || 0;
-  const label = state === "playing" ? "Stop the clip" : state === "loading" ? "Preparing the clip…" : n ? `Hear it in ${e.singerKey}` : "Hear the recording";
+  const state = S.clip[e.id] || "";
+  const n = semis(song, e.singerKey);
+  const busy = state === "loading";
+  const on = state === "playing" || state.startsWith("moving:");
+  const problem = state && !busy && !on;
+  const label = on ? "Stop the clip" : busy ? "Preparing the clip…" : n ? `Hear it in ${e.singerKey}` : "Hear the recording";
+  const where = n ? `moved ${m.shiftText(song.originalKey, e.singerKey)} from ${song.originalKey}` : "in its own key";
+  const note = problem ? state
+    : state.startsWith("moving:") ? `Moving to ${state.slice(7)}… it carries on from the same moment.`
+    : on ? `Playing in ${e.singerKey}, ${where}. Change the key and it follows.`
+    : `30 seconds of the recording, ${where}. You can change the key while it plays.${n ? " Changing the pitch can make it sound a little hollow." : ""}`;
   return h("div", { class: "clip" },
-    h("button", { id: `hc-${e.id}`, type: "button", disabled: state === "loading", onclick: () => hearClip(e, song) }, label),
-    h("p", { class: state && !["loading", "playing"].includes(state) ? "note bad" : "note" },
-      state && !["loading", "playing"].includes(state) ? state
-        : n ? `30 seconds of the recording, moved ${m.shiftText(song.originalKey, e.singerKey)} from ${song.originalKey}. Changing the pitch can make it sound a little hollow.` : "30 seconds of the recording, in its own key."));
+    h("button", { id: `hc-${e.id}`, type: "button", class: on ? "gold" : null, disabled: busy, onclick: () => hearClip(e, song) }, label),
+    h("p", { class: problem ? "note bad" : "note" }, note));
 }
 function play(key) {
   audio ||= new (window.AudioContext || window.webkitAudioContext)();
@@ -566,6 +630,7 @@ function detail(e, song) {
   const me = S.me?.name || "";
   const setSinger = (singerKey) => {
     const singer = singerKey ? me : "";
+    if (clipNow?.entry === e.id) { if (singerKey) retune(e, song, singerKey); else { stopClip(); draw(); } }
     save(() => store.putEntry(e.id, { singer, singerKey }));
     if (singerKey) tellChange(e.date, `s${e.id}`, `${song.title}: ${[singer, `in ${singerKey}`].filter(Boolean).join(" ")}`);
     if (singer && singerKey) put({ lastKeys: { [singer]: singerKey } });
@@ -585,7 +650,7 @@ function detail(e, song) {
     : "Play the video, find the 1, and set it here.";
   const minor = song.originalKey && heard.some((x) => x.key === song.originalKey && x.minor);
   // One step up or down from the key this song is sung in, or from the original.
-  const step = (n) => { const k = m.moved(e.singerKey || song.originalKey, n); play(k); setSinger(k); };
+  const step = (n) => { const k = m.moved(e.singerKey || song.originalKey, n); if (clipNow?.entry !== e.id) play(k); setSinger(k); };
   const last = Object.entries(song.lastKeys || {}).filter(([name, k]) => k && name !== e.singer);
   const mine = me && song.lastKeys?.[me];
   const move = shift(song, e);
@@ -614,7 +679,7 @@ function detail(e, song) {
         e.singerKey || song.originalKey ? h("div", { class: "steps" }, h("button", { id: `s-${e.id}`, type: "button", "aria-label": "One semitone lower", onclick: () => step(-1) }, "− 1"), h("button", { id: `s+${e.id}`, type: "button", "aria-label": "One semitone higher", onclick: () => step(1) }, "+ 1")) : "",
         move ? h("p", { class: "note" }, move) : "",
         song.originalKey && e.singerKey ? clipButton(e, song) : "",
-        mine && (mine !== e.singerKey || e.singer !== me) ? h("button", { id: `my-${e.id}`, type: "button", class: "plain flush", onclick: () => { play(mine); setSinger(mine); } }, `Use my last key, ${mine}`) : "",
+        mine && (mine !== e.singerKey || e.singer !== me) ? h("button", { id: `my-${e.id}`, type: "button", class: "plain flush", onclick: () => { if (clipNow?.entry !== e.id) play(mine); setSinger(mine); } }, `Use my last key, ${mine}`) : "",
         last.length ? h("p", { class: "note" }, `Sung before: ${last.map(([n, k]) => `${n} in ${k}`).join(", ")}.`) : "")),
     lyricsBlock(e, song, put, busy, retry),
     linksBlock(e, song, put, retry),
