@@ -15,4 +15,7 @@ export const country = "DE";
 
 // Notifications (README, part 3): the address of your Cloudflare Worker and the public key.
 // Leave as null to run without them. The private key never goes here.
-export const notifications = null; // { url: "https://….workers.dev", publicKey: "…" }
+export const notifications = {
+  url: "https://sunday-set.sunday-set.workers.dev",
+  publicKey: "BH4mEPZZ2DkgPK__L8nJhTJtObISD5lMOWvLZAsyGGd0pggmSnnmxCOf2NQ-NlRWWaZrOtNuKG8WZPS7QmJ6i4M",
+}; // { url: "https://….workers.dev", publicKey: "…" }
