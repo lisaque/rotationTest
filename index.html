@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>Sunday set | Solid Rock worship team</title>
+<meta name="theme-color" content="#0B1A38">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="styles.css">
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<header class="top">
+  <p class="mark"><span>Solid Rock</span> Sunday set</p>
+  <div id="who"></div>
+</header>
+
+<main id="gate" class="gate" hidden></main>
+
+<main id="app" class="app" hidden>
+  <aside class="side">
+    <section aria-label="Calendar" id="calendar"></section>
+    <section aria-label="Video player" id="player" class="player" hidden></section>
+  </aside>
+  <section class="set" aria-labelledby="set-title">
+    <div class="set-head">
+      <h1 id="set-title"></h1>
+      <p id="set-sub"></p>
+    </div>
+    <form id="add" class="add">
+      <label for="link">Add a song from YouTube</label>
+      <div class="add-row">
+        <input id="link" type="text" inputmode="url" placeholder="Paste a YouTube video or playlist link" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="add-note">
+        <button class="gold">Add song</button>
+      </div>
+      <p id="add-note" class="note" role="status"></p>
+    </form>
+    <div id="pick" class="pick" hidden></div>
+    <ol id="songs" class="songs"></ol>
+    <div id="share" class="share"></div>
+  </section>
+</main>
+
+<footer class="foot">
+  <p id="mode"></p>
+  <p>Lyrics from <a href="https://lrclib.net">LRCLIB</a>, song details from Apple Music and Deezer, listed keys from <a href="https://getsongbpm.com">GetSongBPM</a>.</p>
+</footer>
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+<noscript>This page needs JavaScript.</noscript>
+</body>
+</html>
