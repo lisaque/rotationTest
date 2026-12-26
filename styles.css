@@ -163,3 +163,42 @@ button.flush { padding-inline: 0; }
 .phone ol { list-style: decimal; padding-left: 1.3em; }
 @media (max-width: 899px) { .side { display: contents; } .player { order: 1; margin-top: 0; } .set { order: 2; } .phone { order: 3; margin-top: 0; } }
 .gate form { display: grid; gap: 12px; width: 100%; margin-top: 8px; padding-top: 18px; border-top: 1px solid var(--line); }
+
+.steps { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.steps button { font-weight: 700; font-size: 18px; }
+.found { margin: 0; padding: 0; list-style: none; font-size: 15px; display: grid; gap: 2px; }
+.found strong { display: inline-block; min-width: 2.4em; }
+
+/* Views: this day, or the songs sung most */
+.tabs { display: flex; gap: 4px; margin-bottom: 22px; border-bottom: 1px solid var(--line); }
+.tabs a { display: inline-grid; align-content: center; min-height: 44px; padding: 6px 14px; margin-bottom: -1px; border-bottom: 3px solid transparent; color: var(--soft); font-weight: 700; text-decoration: none; }
+.tabs a:hover { color: var(--ink); }
+.tabs a[aria-current="page"] { color: var(--ink); border-bottom-color: var(--gold); }
+
+/* Remove straight from the closed row */
+.songs > li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 4px; }
+.songs > li > :not(.row):not(.del) { grid-column: 1 / -1; }
+.songs > li.empty { display: block; }
+button.del { width: 44px; padding: 0; border-color: transparent; color: var(--soft); font-size: 20px; line-height: 1; }
+button.del:hover:not(:disabled) { border-color: var(--bad); color: var(--bad); }
+
+.most-pick { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 8px; }
+.most-pick select { min-height: 44px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); }
+.most { margin-top: 16px; border-bottom: 1px solid var(--line); }
+.most > li { display: grid; grid-template-columns: 1.6em 84px minmax(0, 1fr) auto; gap: 14px; align-items: center; padding: 14px 0; border-top: 1px solid var(--line); }
+.most .n { font: 400 22px/1 Cinzel, Georgia, serif; color: var(--soft); text-align: center; }
+.most img { width: 84px; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 4px; background: var(--sunk); }
+.most .name b { display: block; font-size: 19px; line-height: 1.25; overflow-wrap: anywhere; }
+.most .name > span, .most .name small { display: block; color: var(--soft); font-size: 15px; overflow-wrap: anywhere; }
+.most .name small a { color: var(--link); }
+.most .name .again { color: var(--gold-ink); font-weight: 700; }
+.most .count { display: grid; min-width: 70px; padding: 5px 10px; text-align: center; border-radius: 5px; background: var(--sunk); }
+.most .count strong { font-size: 21px; line-height: 1.2; }
+.most .count small { font-size: 12px; color: var(--soft); }
+.most .count.often { background: var(--gold); color: var(--on-gold); }
+.most .count.often small { color: inherit; }
+@media (max-width: 620px) {
+  .most > li { grid-template-columns: 1.4em 72px minmax(0, 1fr); gap: 10px; }
+  .most img { width: 72px; }
+  .most .count { grid-column: 2 / -1; justify-self: start; }
+}

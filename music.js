@@ -102,26 +102,28 @@ export const sameLength = (a, b, tolerance = 3) =>
   Number.isFinite(a) && Number.isFinite(b) && a > 0 && b > 0 && Math.abs(a - b) <= tolerance;
 
 /* ---------- keys ---------- */
-const MAJOR = ["C", "D♭", "D", "E♭", "E", "F", "F♯", "G", "A♭", "A", "B♭", "B"];
-const MINOR = ["Cm", "C♯m", "Dm", "E♭m", "Em", "Fm", "F♯m", "Gm", "G♯m", "Am", "B♭m", "Bm"];
-export const KEYS = [...MAJOR, ...MINOR];
+// The team's rule: a key is always named by its 1. A song that only sits on Am is in C, with Am as the 6.
+export const KEYS = ["C", "D♭", "D", "E♭", "E", "F", "F♯", "G", "A♭", "A", "B♭", "B"];
+const SIXES = ["Am", "B♭m", "Bm", "Cm", "C♯m", "Dm", "E♭m", "Em", "Fm", "F♯m", "Gm", "G♯m"];
 const STEP = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
 
-/** "Abm", "G# minor", "F♯" → one spelling from KEYS, or null if it isn't a key. */
+/** "G", "Gb", "A♭ major" or "Am" → the 1 it belongs to, or null if it isn't a key. */
 export function parseKey(text) {
   const m = String(text || "").trim().match(/^([A-Ga-g])\s*([#♯b♭]?)\s*(m|min|minor|maj|major)?$/i);
   if (!m) return null;
   const minor = m[3] === "m" || /^min/i.test(m[3] || "");
-  const pitch = (STEP[m[1].toUpperCase()] + (/[#♯]/.test(m[2]) ? 1 : /[b♭]/.test(m[2]) ? -1 : 0) + 12) % 12;
-  return (minor ? MINOR : MAJOR)[pitch];
+  const pitch = STEP[m[1].toUpperCase()] + (/[#♯]/.test(m[2]) ? 1 : /[b♭]/.test(m[2]) ? -1 : 0);
+  return KEYS[(pitch + (minor ? 3 : 0) + 12) % 12];
 }
-const pitchOf = (key) => KEYS.indexOf(key) % 12;
-export const isMinor = (key) => KEYS.indexOf(key) >= 12;
+/** The minor chord on the 6, where songs that feel minor rest. */
+export const sixOf = (key) => SIXES[KEYS.indexOf(key)] || "";
+/** The key n semitones higher, or lower when n is negative. */
+export const moved = (key, n) => KEYS[(((KEYS.indexOf(key) + n) % 12) + 12) % 12];
 
-/** Shortest move in semitones from one key to another (-5 to 6); null if one is major and one minor. */
+/** Shortest move in semitones from one key to another, -5 to 6. */
 export function shift(from, to) {
-  if (!KEYS.includes(from) || !KEYS.includes(to) || isMinor(from) !== isMinor(to)) return null;
-  const up = (pitchOf(to) - pitchOf(from) + 12) % 12;
+  if (!KEYS.includes(from) || !KEYS.includes(to)) return null;
+  const up = (KEYS.indexOf(to) - KEYS.indexOf(from) + 12) % 12;
   return up > 6 ? up - 12 : up;
 }
 export function shiftText(from, to) {
@@ -130,16 +132,40 @@ export function shiftText(from, to) {
   if (n === 0) return "same key";
   return `${Math.abs(n)} semitone${Math.abs(n) === 1 ? "" : "s"} ${n > 0 ? "up" : "down"}`;
 }
-/** Three frequencies of the key's home chord, for checking by ear. */
+/** The frequencies of the 1 chord, for checking by ear. */
 export function homeChord(key) {
-  const root = 48 + pitchOf(key);
-  return [root, root + (isMinor(key) ? 3 : 4), root + 7, root + 12].map((n) => 440 * 2 ** ((n - 69) / 12));
+  const root = 48 + KEYS.indexOf(key);
+  return [root, root + 4, root + 7, root + 12].map((n) => 440 * 2 ** ((n - 69) / 12));
+}
+/** What the sources say together. Each source: { key, clear, published }.
+ *  agreed: what is heard matches what is published. listed: found, but only heard or only published, so it needs a check.
+ *  If any two disagree, or a single clip wasn't clear, no key is set. */
+export function settle(sources) {
+  const names = [...new Set(sources.map((s) => s.key))];
+  if (names.length !== 1) return { key: null, state: null };
+  if (sources.some((s) => s.published) && sources.some((s) => !s.published)) return { key: names[0], state: "agreed" };
+  return sources.length > 1 || sources[0].clear ? { key: names[0], state: "listed" } : { key: null, state: null };
 }
 
 /* ---------- text out ---------- */
 export const fileName = (song) =>
   `${song.title}${song.artist ? ` - ${song.artist}` : ""}`.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 120) + ".txt";
 export const lyricsFile = (song, text) => `${song.title}\n${song.artist || ""}\n\n${text.trim()}\n`;
+
+/** Songs by how many services they were sung at from one ISO date to another, most first.
+ *  A song twice on one day counts once. Ties go to the one sung most recently. */
+export function mostSung(entries, from, to) {
+  const by = new Map();
+  for (const e of entries) {
+    if (!e.videoId || e.date < from || e.date > to) continue;
+    if (!by.has(e.videoId)) by.set(e.videoId, new Set());
+    by.get(e.videoId).add(e.date);
+  }
+  return [...by].map(([videoId, days]) => {
+    const dates = [...days].sort();
+    return { videoId, times: dates.length, last: dates.at(-1), dates };
+  }).sort((a, b) => b.times - a.times || (a.last < b.last ? 1 : a.last > b.last ? -1 : 0));
+}
 
 export function setAsText(dateLabel, rows) {
   const lines = rows.map((r, i) => {

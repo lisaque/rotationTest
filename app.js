@@ -25,6 +25,8 @@ const S = {
   lyrics: {},  // LRCLIB id → text already fetched on this device
   versions: {}, // videoId → other lyrics to choose from
   editing: null,
+  view: "set", // "set" for the chosen day, "most" for the songs sung most
+  most: { months: 3, entries: [], loaded: false },
 };
 const weekday = (d) => d.toLocaleDateString("en-GB", { weekday: "long" });
 const long = (d) => d.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
@@ -73,6 +75,7 @@ let watching = "";
 function choose(day) {
   S.day = day;
   S.open = null; S.pick = null; S.editing = null;
+  S.view = "set"; stopMost(); showView();
   history.replaceState(null, "", `#${S.day}`);
   const d = m.fromIso(S.day);
   const weeks = m.monthWeeks(d.getFullYear(), d.getMonth());
@@ -82,7 +85,7 @@ function choose(day) {
     watching = from + to;
     stopEntries();
     S.entries = []; S.loaded = false;
-    stopEntries = store.watchEntries(from, to, (list) => { S.entries = list; S.loaded = true; draw(); }, lost) || (() => {});
+    stopEntries = store.watchEntries(from, to, (list) => { S.entries = list.map((e) => ({ ...e, singerKey: m.parseKey(e.singerKey) })); S.loaded = true; draw(); findMissingKeys(); }, lost) || (() => {});
   }
   draw();
   drawPick();
@@ -342,7 +345,7 @@ async function confirmSong(p, r) {
   // Words and a key someone already checked against the video stay; everything looked up is looked up again.
   const more = { video: p.video.title ? p.video : old?.video || null, named: "team" };
   if (old?.lyrics?.state === "team") more.lyrics = old.lyrics;
-  if (old?.keyState !== "checked") Object.assign(more, { originalKey: null, keyState: null, keyBy: null, keyUrl: null });
+  if (old?.keyState !== "checked") Object.assign(more, { originalKey: null, keyState: null, keyBy: null, keyUrl: null, keyFound: null, keyTried: null });
   if (!(await keepSong(p.id, r, more))) return;
   S.pick = null; drawPick(); say("");
   delete S.versions[p.id];
@@ -370,18 +373,41 @@ async function find(id, part) {
       await store.putSong(id, { title: song.title, lyrics: best ? source(best, exact ? "exact" : "check") : { state: "none", id: null, text: null, title: null, artist: null, album: null, seconds: null, by: null } });
     }
     if (part === "links" && song.artist && song.seconds) {
-      const link = await look.deezer(song);
-      if (link) await store.putSong(id, { title: song.title, links: { deezer: link } });
+      const hit = await look.deezer(song);
+      if (hit) await store.putSong(id, { title: song.title, links: { deezer: hit.link } });
     }
-    if (part === "key" && !song.originalKey) {
-      const k = await look.listedKey(song, S.getSongKey);
-      if (k && !S.songs.get(id)?.originalKey) await store.putSong(id, { title: song.title, originalKey: k.key, keyState: "listed", keyUrl: k.url, keyBy: null });
+    if (part === "key") {
+      const keyFound = await look.keySources(song, S.getSongKey);
+      const { key, state } = m.settle(keyFound);
+      const now = S.songs.get(id) || song;
+      const data = { title: song.title, keyFound, keyTried: true };
+      // A key someone confirmed is never replaced.
+      if (now.keyState !== "checked") Object.assign(data, { originalKey: key, keyState: state, keyBy: null, keyUrl: null });
+      await store.putSong(id, data);
     }
   } catch (e) {
     console.warn(part, e);
-    flag(S.failed, id, part, { lyrics: "The lyrics service didn’t answer.", links: "Deezer didn’t answer.", key: "GetSongBPM didn’t answer." }[part]);
+    flag(S.failed, id, part, { lyrics: "The lyrics service didn’t answer.", links: "Deezer didn’t answer.", key: "The song’s clip couldn’t be played." }[part]);
   }
   flag(S.busy, id, part, false); draw();
+}
+/** Older songs may still carry a minor key: show those by their 1 as well. */
+function byTheOne(song) {
+  song.originalKey = m.parseKey(song.originalKey);
+  for (const [name, key] of Object.entries(song.lastKeys || {})) song.lastKeys[name] = m.parseKey(key);
+}
+/** Songs on the chosen day that nobody has looked up a key for yet, one after another. */
+const seenForKey = new Set();
+let keyRun = Promise.resolve();
+function findMissingKeys() {
+  setTimeout(() => {
+    for (const { videoId: id } of ofDay()) {
+      const song = S.songs.get(id);
+      if (!song || song.originalKey || song.keyTried || seenForKey.has(id) || S.busy[id]?.key) continue;
+      seenForKey.add(id);
+      keyRun = keyRun.then(() => (S.songs.get(id)?.keyTried ? null : find(id, "key")));
+    }
+  }, 1500);
 }
 const source = (l, state) => ({ state, id: l.id, text: null, title: l.title, artist: l.artist, album: l.album, seconds: l.seconds || null, by: null });
 /** Lyrics are read from LRCLIB when needed; only text someone on the team corrected is stored. */
@@ -426,16 +452,13 @@ function row(e, i) {
       h("span", { class: "keys" },
         h("span", {}, h("small", {}, song.keyState === "listed" ? "Original?" : "Original"), song.originalKey ? h("strong", {}, song.originalKey) : h("em", {}, waiting ? "…" : "not set")),
         h("span", { class: `sung${e.singerKey ? " has" : ""}` }, h("small", {}, e.singer || "Singer"), e.singerKey ? h("strong", {}, e.singerKey) : h("em", {}, "not set")))),
+    open ? "" : h("button", { id: `del-${e.id}`, type: "button", class: "del", title: "Remove from this day", "aria-label": `Remove ${song.title} from this day`, onclick: () => remove(e, song) }, "✕"),
     open ? detail(e, song) : "");
 }
 
-const keyOptions = (value, mode) => [
-  h("option", { value: "" }, "Not set"),
-  ...(mode === "minor" ? [] : [h("optgroup", { label: "Major" }, m.KEYS.filter((k) => !m.isMinor(k)).map((k) => h("option", { value: k }, k)))]),
-  ...(mode === "major" ? [] : [h("optgroup", { label: "Minor" }, m.KEYS.filter(m.isMinor).map((k) => h("option", { value: k }, k)))]),
-];
-function keySelect(id, label, value, onpick, mode) {
-  const el = h("select", { id, "aria-label": label, onchange: (ev) => onpick(ev.target.value || null) }, keyOptions(value, mode));
+function keySelect(id, label, value, onpick) {
+  const el = h("select", { id, "aria-label": label, onchange: (ev) => onpick(ev.target.value || null) },
+    h("option", { value: "" }, "Not set"), m.KEYS.map((k) => h("option", { value: k }, k)));
   el.value = value || "";
   return el;
 }
@@ -467,14 +490,21 @@ function detail(e, song) {
     if (singer || singerKey) tellChange(e.date, `s${e.id}`, `${song.title}: ${[singer, singerKey && `in ${singerKey}`].filter(Boolean).join(" ")}`);
     if (singer && singerKey) put({ lastKeys: { [singer]: singerKey } });
   };
-  const mode = song.originalKey ? (m.isMinor(song.originalKey) ? "minor" : "major") : null;
   const failed = S.failed[id] || {};
   const busy = S.busy[id] || {};
   const retry = (part) => (failed[part] ? h("p", { class: "bad" }, `${failed[part]} `, h("button", { type: "button", class: "plain", onclick: () => { find(id, part); } }, "Try again")) : "");
-  const keyNote = busy.key ? "Looking for the listed key…"
-    : song.keyState === "listed" ? "Listed for the released recording, not checked yet. Play the chord against the video before you confirm it."
+  const heard = song.keyFound || [];
+  const keyNote = busy.key ? "Listening to the recording…"
     : song.keyState === "checked" ? (song.keyBy ? `Checked by ${song.keyBy}.` : "Checked by the team.")
-    : "Play the video, find the chord that feels like home, and set it here.";
+    : song.keyState === "agreed" ? "Found automatically: the recording and the published key agree."
+    : song.keyState === "listed" ? heard.some((x) => x.published) ? "Published online, not checked yet. Play the chord against the video before you confirm it." : "Heard in the recording, not checked yet. Play the chord against the video before you confirm it."
+    : heard.length > 1 && new Set(heard.map((x) => x.key)).size > 1 ? "The sources disagree, so no key is set. Check by ear and choose one."
+    : heard.length ? "The recording wasn’t clear enough to be sure. Check by ear."
+    : song.keyTried ? "No clip or published key found for this recording. Play the video, find the 1, and set it here."
+    : "Play the video, find the 1, and set it here.";
+  const minor = song.originalKey && heard.some((x) => x.key === song.originalKey && x.minor);
+  // One step up or down from the key this song is sung in, or from the original.
+  const step = (n) => { const k = m.moved(e.singerKey || song.originalKey, n); play(k); setSinger(e.singer || "", k); };
   const last = Object.entries(song.lastKeys || {}).filter(([name, k]) => k && name !== e.singer);
   const move = shift(song, e);
 
@@ -490,14 +520,17 @@ function detail(e, song) {
       h("div", {}, h("h3", {}, "Original key"),
         h("div", { class: "pair" }, keySelect(`ok-${e.id}`, "Original key", song.originalKey, setOriginal),
           h("button", { id: `op-${e.id}`, type: "button", disabled: !song.originalKey, onclick: () => play(song.originalKey) }, "Play chord")),
-        song.keyState === "listed" ? h("button", { id: `oc-${e.id}`, type: "button", class: "gold", onclick: () => setOriginal(song.originalKey) }, `Confirm ${song.originalKey}`) : "",
-        h("p", { class: "note" }, keyNote, song.keyUrl ? [" ", h("a", { href: song.keyUrl, target: "_blank", rel: "noopener" }, "See the listing")] : ""),
-        retry("key")),
+        ["listed", "agreed"].includes(song.keyState) ? h("button", { id: `oc-${e.id}`, type: "button", class: song.keyState === "listed" ? "gold" : null, onclick: () => setOriginal(song.originalKey) }, `Confirm ${song.originalKey}`) : "",
+        h("p", { class: "note" }, failed.key ? "" : keyNote, minor ? ` It seems to rest on ${m.sixOf(song.originalKey)}, the 6.` : ""),
+        heard.length ? h("ul", { class: "found" }, heard.map((x) => h("li", {}, h("strong", {}, x.key), /^https:\/\//.test(x.url || "") ? h("a", { href: x.url, target: "_blank", rel: "noopener" }, x.from) : x.from, x.clear ? "" : " (not clear)"))) : "",
+        retry("key"),
+        busy.key || failed.key || song.keyState === "checked" ? "" : h("button", { id: `kf-${e.id}`, type: "button", class: "plain flush", onclick: () => find(id, "key") }, "Find the key again")),
       h("div", {}, h("h3", {}, "Singer and key that day"),
         h("input", { id: `si-${e.id}`, "aria-label": "Singer", placeholder: "Singer’s name", value: e.singer || "", list: "singers", maxlength: 60, autocomplete: "off",
           onchange: (ev) => { const name = ev.target.value.trim(); setSinger(name, e.singerKey || song.lastKeys?.[name] || null); } }),
-        h("div", { class: "pair" }, keySelect(`sk-${e.id}`, "Singer’s key", e.singerKey, (k) => setSinger(e.singer || "", k), e.singerKey && mode && m.isMinor(e.singerKey) !== (mode === "minor") ? null : mode),
+        h("div", { class: "pair" }, keySelect(`sk-${e.id}`, "Singer’s key", e.singerKey, (k) => setSinger(e.singer || "", k)),
           h("button", { id: `sp-${e.id}`, type: "button", disabled: !e.singerKey, onclick: () => play(e.singerKey) }, "Play chord")),
+        e.singerKey || song.originalKey ? h("div", { class: "steps" }, h("button", { id: `s-${e.id}`, type: "button", "aria-label": "One semitone lower", onclick: () => step(-1) }, "− 1"), h("button", { id: `s+${e.id}`, type: "button", "aria-label": "One semitone higher", onclick: () => step(1) }, "+ 1")) : "",
         move ? h("p", { class: "note" }, move) : "",
         last.length ? h("p", { class: "note" }, `Sung before: ${last.map(([n, k]) => `${n} in ${k}`).join(", ")}.`) : "",
         h("datalist", { id: "singers" }, singers().map((n) => h("option", { value: n }))))),
@@ -508,7 +541,6 @@ function detail(e, song) {
 function shift(song, e) {
   if (!song.originalKey || !e.singerKey) return "";
   const text = m.shiftText(song.originalKey, e.singerKey);
-  if (!text) return `${song.originalKey} and ${e.singerKey} are not both major or both minor. Check them.`;
   return text === "same key" ? "Same as the original." : `${text[0].toUpperCase()}${text.slice(1)}, from ${song.originalKey} to ${e.singerKey}.`;
 }
 const singers = () => [...new Set([...S.songs.values()].flatMap((s) => Object.keys(s.lastKeys || {})).concat(S.entries.map((e) => e.singer).filter(Boolean)))].sort();
@@ -609,6 +641,70 @@ function drawShare(rows) {
     h("a", { href: `https://wa.me/?text=${encodeURIComponent(text())}`, target: "_blank", rel: "noopener" }, "Send to WhatsApp"));
 }
 
+/* ---------- most sung ---------- */
+let stopMost = () => {};
+function showView() {
+  const most = S.view === "most";
+  $("set-view").hidden = most; $("most").hidden = !most;
+  $("tab-set").href = `#${S.day}`;
+  for (const [id, on] of [["tab-set", !most], ["tab-most", most]]) on ? $(id).setAttribute("aria-current", "page") : $(id).removeAttribute("aria-current");
+}
+const mostFrom = (months) => {
+  if (!months) return "0000-01-01";
+  const t = new Date();
+  return m.iso(new Date(t.getFullYear(), t.getMonth() - months, t.getDate()));
+};
+function openMost() {
+  S.view = "most"; S.open = null; S.pick = null; drawPick();
+  showView();
+  stopMost();
+  S.most.loaded = false; drawMost();
+  // Planned services count too, so a song booked again soon shows up.
+  const until = m.iso(m.addDays(new Date(), 366));
+  stopMost = store.watchEntries(mostFrom(S.most.months), until, (list) => { S.most.entries = list; S.most.loaded = true; if (S.view === "most") drawMost(); }, lost) || (() => {});
+}
+function ago(day) {
+  const days = Math.round((m.fromIso(m.iso(new Date())) - m.fromIso(day)) / 864e5);
+  if (days <= 0) return "today";
+  if (days < 7) return days === 1 ? "yesterday" : `${days} days ago`;
+  const weeks = Math.round(days / 7);
+  if (weeks < 9) return weeks === 1 ? "a week ago" : `${weeks} weeks ago`;
+  const months = Math.round(days / 30.4);
+  return months < 12 ? `${months} months ago` : (months < 18 ? "a year ago" : `${Math.round(months / 12)} years ago`);
+}
+function drawMost() {
+  const today = m.iso(new Date());
+  const all = S.most.entries;
+  const sung = m.mostSung(all, mostFrom(S.most.months), today);
+  const next = new Map();
+  for (const e of all) if (e.date > today && (!next.has(e.videoId) || e.date < next.get(e.videoId))) next.set(e.videoId, e.date);
+  const periods = [[3, "the last 3 months"], [6, "the last 6 months"], [12, "the last 12 months"], [0, "all time"]];
+  const pick = h("select", { id: "most-months", onchange: (ev) => { S.most.months = +ev.target.value; openMost(); } },
+    periods.map(([n, label]) => { const o = h("option", { value: String(n) }, label); o.selected = n === S.most.months; return o; }));
+  // With weekly services, more than one in four Sundays is "often".
+  const weeks = S.most.months ? S.most.months * 4.35 : null;
+  const often = (times) => times >= 3 && (!weeks || times / weeks > 0.25);
+  const date = (day) => m.fromIso(day).toLocaleDateString("en-GB", { day: "numeric", month: "long", ...(day.slice(0, 4) !== today.slice(0, 4) ? { year: "numeric" } : {}) });
+  const list = !S.most.loaded ? h("p", { class: "empty", role: "status" }, "Counting…")
+    : !sung.length ? h("p", { class: "empty" }, "No songs were sung in this period yet.")
+    : h("ol", { class: "most" }, sung.map((r, i) => {
+      const song = S.songs.get(r.videoId) || { title: "Loading…", artist: "" };
+      const again = next.get(r.videoId);
+      return h("li", {},
+        h("span", { class: "n" }, String(i + 1)),
+        h("img", { src: thumb(r.videoId), alt: "", loading: "lazy" }),
+        h("span", { class: "name" }, h("b", {}, song.title), h("span", {}, song.artist || "Artist not known"),
+          h("small", {}, "Last sung ", h("a", { href: `#${r.last}` }, date(r.last)), `, ${ago(r.last)}`),
+          again ? h("small", { class: "again" }, "Planned again for ", h("a", { href: `#${again}` }, `${weekday(m.fromIso(again))} ${date(again)}`)) : ""),
+        h("span", { class: `count${often(r.times) ? " often" : ""}` }, h("strong", {}, String(r.times)), h("small", {}, r.times === 1 ? "time" : "times")));
+    }));
+  $("most").replaceChildren(
+    h("div", { class: "set-head" }, h("h1", {}, "Most sung"), h("p", {}, "How often each song was sung, so the same ones don’t come round too often.")),
+    h("div", { class: "most-pick" }, h("label", { for: "most-months" }, "Sung in"), pick),
+    list,
+    S.most.loaded && sung.length ? h("p", { class: "note" }, "Each service counts once per song. Gold means it was sung at more than one in four Sundays in this period.") : "");
+}
+
 /* ---------- on your phone ---------- */
 async function drawPhone(message = "") {
   const box = [];
@@ -683,7 +779,7 @@ $("mode").textContent = shared ? "Shared with the worship team." : "Trial mode: 
 gate("Sunday set", "Loading…");
 store.onUser(async (me) => {
   S.me = me;
-  stopSongs(); stopEntries(); watching = "";
+  stopSongs(); stopEntries(); stopMost(); watching = "";
   $("who").replaceChildren(...(shared && me ? [me.name, out()] : []));
   if (!me) return gate("Songs for Sunday", "For the Solid Rock worship team. Sign in with the email your team lead added.", h("div", { class: "stack", style: "width:100%;justify-items:start" },
     h("button", { type: "button", class: "gold", onclick: () => store.signIn().catch((e) => { if (!/popup-closed|cancelled/.test(e.code)) toast(TROUBLE[e.code] || "Sign-in didn’t work. Use an email and password instead."); }) }, "Sign in with Google"), signInForm()));
@@ -694,8 +790,14 @@ store.onUser(async (me) => {
   store.lookupKey().then((k) => (S.getSongKey = k)).catch(() => {});
   drawPhone();
   notify.refresh().catch((e) => console.warn(e));
-  stopSongs = store.watchSongs((songs) => { S.songs = songs; if (S.day) draw(); }, lost) || (() => {});
+  stopSongs = store.watchSongs((songs) => { songs.forEach(byTheOne); S.songs = songs; if (S.day) draw(); if (S.view === "most") drawMost(); findMissingKeys(); }, lost) || (() => {});
   const asked = location.hash.slice(1);
   choose(/^\d{4}-\d{2}-\d{2}$/.test(asked) && !isNaN(m.fromIso(asked)) ? asked : m.iso(m.sundayOf(new Date())));
+  if (asked === "most-sung") openMost();
 });
-addEventListener("hashchange", () => { const d = location.hash.slice(1); if (S.me?.member && /^\d{4}-\d{2}-\d{2}$/.test(d) && d !== S.day) choose(d); });
+addEventListener("hashchange", () => {
+  const d = location.hash.slice(1);
+  if (!S.me?.member) return;
+  if (d === "most-sung") return S.view === "most" || openMost();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(d) && (d !== S.day || S.view !== "set")) choose(d);
+});

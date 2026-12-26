@@ -31,6 +31,11 @@
     <section aria-label="On your phone" id="phone" class="phone"></section>
   </aside>
   <section class="set" aria-labelledby="set-title">
+    <nav class="tabs" aria-label="Views">
+      <a id="tab-set" href="#">This day</a>
+      <a id="tab-most" href="#most-sung">Most sung</a>
+    </nav>
+    <div id="set-view">
     <div class="set-head">
       <h1 id="set-title"></h1>
       <p id="set-sub"></p>
@@ -46,6 +51,8 @@
     <div id="pick" class="pick" hidden></div>
     <ol id="songs" class="songs"></ol>
     <div id="share" class="share"></div>
+    </div>
+    <div id="most" class="most-view" hidden></div>
   </section>
 </main>
 

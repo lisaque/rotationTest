@@ -46,20 +46,26 @@ test("exact means same song, artist, version and length", () => {
   assert.ok(!m.sameVersion(a, { title: "Way Maker" }));
   assert.ok(m.sameLength(300, 302.4) && !m.sameLength(300, 320) && !m.sameLength(300, undefined));
 });
-test("keys are read in any spelling and never guessed", () => {
-  assert.equal(m.parseKey("G#m"), "G♯m"); assert.equal(m.parseKey("Abm"), "G♯m");
-  assert.equal(m.parseKey("Gb"), "F♯"); assert.equal(m.parseKey("C#"), "D♭");
-  assert.equal(m.parseKey("Cb"), "B"); assert.equal(m.parseKey("E minor"), "Em"); assert.equal(m.parseKey("A♭ major"), "A♭");
+test("every key is named by its 1", () => {
+  assert.equal(m.parseKey("Am"), "C"); assert.equal(m.parseKey("E minor"), "G"); assert.equal(m.parseKey("G#m"), "B"); assert.equal(m.parseKey("Abm"), "B");
+  assert.equal(m.parseKey("Bbm"), "D♭"); assert.equal(m.parseKey("Gb"), "F♯"); assert.equal(m.parseKey("Cb"), "B"); assert.equal(m.parseKey("A♭ major"), "A♭");
   for (const x of ["", "H", "unknown", null, "12"]) assert.equal(m.parseKey(x), null);
+  for (const k of m.KEYS) assert.equal(m.parseKey(m.sixOf(k)), k);
 });
-test("transposition takes the short way round", () => {
-  assert.equal(m.shift("E", "G"), 3); assert.equal(m.shift("G", "E"), -3); assert.equal(m.shift("B", "C"), 1);
-  assert.equal(m.shift("C", "F♯"), 6); assert.equal(m.shift("C", "Am"), null);
-  assert.equal(m.shiftText("A", "A♭"), "1 semitone down"); assert.equal(m.shiftText("D", "D"), "same key");
+test("transposition takes the short way round, and steps wrap", () => {
+  assert.equal(m.shift("E", "G"), 3); assert.equal(m.shift("G", "E"), -3); assert.equal(m.shift("B", "C"), 1); assert.equal(m.shift("C", "F♯"), 6);
+  assert.equal(m.shiftText("A", "A♭"), "1 semitone down"); assert.equal(m.shiftText("D", "D"), "same key"); assert.equal(m.shift("", "C"), null);
+  assert.equal(m.moved("B", 1), "C"); assert.equal(m.moved("C", -1), "B");
 });
-test("home chord of A minor contains A, C and E", () => {
-  const [a, c, e] = m.homeChord("Am");
-  assert.ok(Math.abs(a - 220) < 0.01 && Math.abs(c - 261.63) < 0.01 && Math.abs(e - 329.63) < 0.01);
+test("the 1 chord of C is C, E and G", () => {
+  const [c, e, g] = m.homeChord("C");
+  assert.ok(Math.abs(c - 130.81) < 0.01 && Math.abs(e - 164.81) < 0.01 && Math.abs(g - 196) < 0.01);
+});
+test("a key is only set when the sources support it", () => {
+  assert.deepEqual(m.settle([{ key: "G", clear: false }, { key: "G", clear: true, published: true }]), { key: "G", state: "agreed" });
+  assert.equal(m.settle([{ key: "G", clear: true }, { key: "G", clear: true }]).state, "listed"); // two clips of one recording
+  assert.deepEqual(m.settle([{ key: "G", clear: true }]), { key: "G", state: "listed" });
+  for (const s of [[], [{ key: "G", clear: false }], [{ key: "G", clear: true }, { key: "D", clear: true }]]) assert.equal(m.settle(s).key, null);
 });
 test("file names are safe and text exports are complete", () => {
   assert.equal(m.fileName({ title: "Who/What?", artist: "A:B" }), "Who What - A B.txt");
@@ -82,4 +88,13 @@ test("title and artist in either order, confirmed by the channel", () => {
   assert.deepEqual(m.splitTitle("Goodness of God (Live)", "Bethel Music - Topic"), { title: "Goodness of God (Live)", artist: "Bethel Music", sure: false });
   assert.equal(m.splitTitle("One Thing - Another Thing", "Some Uploader").sure, false);
   assert.deepEqual(m.splitTitle("", ""), { title: "", artist: "", sure: false });
+});
+test("songs sung most often, counted once per day", () => {
+  const e = (videoId, date) => ({ videoId, date });
+  const list = [e("a", "2026-10-04"), e("a", "2026-11-01"), e("a", "2026-11-01"), e("b", "2026-12-06"), e("b", "2026-12-13"),
+    e("c", "2026-12-20"), e("a", "2026-06-07"), e("d", "2027-01-03")];
+  const got = m.mostSung(list, "2026-09-27", "2026-12-26");
+  assert.deepEqual(got.map((r) => [r.videoId, r.times, r.last]), [["b", 2, "2026-12-13"], ["a", 2, "2026-11-01"], ["c", 1, "2026-12-20"]]);
+  assert.deepEqual(got[1].dates, ["2026-10-04", "2026-11-01"]);
+  assert.deepEqual(m.mostSung([], "2026-01-01", "2026-12-31"), []);
 });

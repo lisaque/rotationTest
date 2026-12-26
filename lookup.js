@@ -3,6 +3,7 @@
 import { country } from "./config.js";
 import { fit, parseKey, sameLength, sameSong, sameVersion, searchPhrase, splitTitle } from "./music.js";
 import { videoData } from "./youtube.js";
+import { RATE } from "./keyfinder.js";
 
 const TIMEOUT = 9000;
 
@@ -102,15 +103,72 @@ export async function lyricsById(id) {
   return r ? asLyrics(r) : null;
 }
 
-/** The same recording on Deezer, or null. */
+/** The same recording on Deezer as { link, preview }, or null. */
 export async function deezer(song) {
+  if (!song.artist || !song.seconds) return null;
   const q = `artist:"${song.artist.replace(/"/g, "")}" track:"${song.title.replace(/"/g, "")}"`;
   const d = await getByCallback(`https://api.deezer.com/search/track?output=jsonp&limit=15&q=${encodeURIComponent(q)}`);
   const hit = (d.data || []).find((t) => {
     const other = { title: t.title, artist: t.artist?.name, album: t.album?.title };
     return sameSong(song, other) && sameVersion(song, other) && sameLength(song.seconds, t.duration);
   });
-  return hit ? hit.link : null;
+  return hit ? { link: hit.link, preview: hit.preview || "" } : null;
+}
+/** Apple's 30-second clip of exactly the recording this song was matched to, or "". */
+async function applePreview(song) {
+  const id = song.links?.apple?.match(/[?&]i=(\d+)/)?.[1];
+  if (!id) return "";
+  const d = await getByCallback(`https://itunes.apple.com/lookup?id=${id}&country=${country}`);
+  return d.results?.[0]?.previewUrl || "";
+}
+
+/** Listens to a clip and works out its key. The sound is only held in memory while that happens. */
+async function hear(url) {
+  const res = await fetch(url, { signal: AbortSignal.timeout(20000) });
+  if (!res.ok) throw new Error(`clip answered ${res.status}`);
+  const data = await res.arrayBuffer();
+  const Offline = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+  const sound = await new Offline(1, RATE, RATE).decodeAudioData(data); // also converts to RATE
+  const mono = new Float32Array(sound.length);
+  for (let c = 0; c < sound.numberOfChannels; c++) sound.getChannelData(c).forEach((v, i) => (mono[i] += v / sound.numberOfChannels));
+  return new Promise((resolve, reject) => {
+    const worker = new Worker("keyworker.js", { type: "module" });
+    const end = (fn, v) => { clearTimeout(timer); worker.terminate(); fn(v); };
+    const timer = setTimeout(() => end(reject, new Error("took too long")), 30000);
+    worker.onmessage = (ev) => end(resolve, ev.data);
+    worker.onerror = () => end(reject, new Error("key finder failed"));
+    worker.postMessage(mono, [mono.buffer]);
+  });
+}
+
+/** Everything that says something about the song's key: what is heard in its clips, and what is published.
+ *  Throws only if there was a source but none could be read. */
+export async function keySources(song, apiKey) {
+  const found = [];
+  let asked = 0;
+  let failed = 0;
+  const attempt = async (work) => {
+    try { const r = await work(); if (r !== undefined) asked++; return r; } catch (e) { console.warn(e); asked++; failed++; return null; }
+  };
+  const listen = async (from, getUrl) => {
+    const url = await attempt(async () => (await getUrl()) || undefined);
+    if (!url) return;
+    asked--;
+    const r = await attempt(() => hear(url));
+    if (r) found.push({ from, key: r.key, clear: r.clear, minor: r.minor });
+  };
+  await Promise.all([
+    listen("Heard in Apple’s clip", () => applePreview(song)),
+    listen("Heard in Deezer’s clip", async () => (await deezer(song))?.preview),
+    attempt(async () => {
+      const k = await listedKey(song, apiKey);
+      if (!k) return undefined;
+      found.push({ from: "Published on GetSongBPM", published: true, key: k.key, clear: true, minor: k.minor, url: k.url });
+      return k;
+    }),
+  ]);
+  if (!found.length && failed && failed === asked) throw new Error("no key source could be read");
+  return found;
 }
 
 /** The published key listed on GetSongBPM, or null. Needs the free API key in settings/lookup. */
@@ -119,7 +177,7 @@ export async function listedKey(song, apiKey) {
   const lookup = encodeURIComponent(`song:${song.title.replace(/\s*[([].*$/, "")} artist:${song.artist}`);
   const d = await getJson(`https://api.getsong.co/search/?api_key=${encodeURIComponent(apiKey)}&type=both&limit=10&lookup=${lookup}`);
   const hit = (Array.isArray(d?.search) ? d.search : []).find((s) => sameSong(song, { title: s.title, artist: s.artist?.name }) && parseKey(s.key_of));
-  return hit ? { key: parseKey(hit.key_of), url: hit.uri || "https://getsongbpm.com" } : null;
+  return hit ? { key: parseKey(hit.key_of), minor: /m(in|inor)?$/.test(hit.key_of.trim()), url: hit.uri || "https://getsongbpm.com" } : null;
 }
 
 /* ---------- streaming services ---------- */

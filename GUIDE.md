@@ -28,10 +28,18 @@ You don't get messages about your own changes, or about services that are over. 
    - **Video link:** the song is added with its title and artist.
    - **Playlist link:** tick the songs you want, then add them. The playlist must be public or unlisted.
 3. **Check the name** if a song is marked **Check the name**. Open it, then press **Name is right** or **Change song or artist**.
-4. **Set the original key.** Play the video, press **Play chord** to compare, and choose the key. If it shows **Original?**, the key was found online and still needs confirming.
-5. **Set the singer and their key.** The app shows how far it is from the original, and suggests the same key the next time that singer has the song.
+4. **Check the original key.** The app finds it by listening to a short clip of the recording. **Original?** means nobody has confirmed it yet: play the video, press **Play chord** to compare, then press **Confirm** or choose another key. If it says "not set", the sources disagreed or the clip wasn't clear.
+5. **Set the singer and their key.** Use **− 1** and **+ 1** to try the next key down or up; each press plays the chord. The app shows how far it is from the original, and suggests the same key the next time that singer has the song.
 6. **Put the songs in order** with **Move up** and **Move down**.
 7. **Share it.** Press **Copy the set** or **Send to WhatsApp**.
+
+**Keys are named by their 1.** A song with only minor chords still takes the key of its 1: if it rests on Am, the key is C, and the app adds that it rests on Am, the 6.
+
+**Remove a song** with the **✕** at the end of its row, or **Remove from this day** inside it. Press **Undo** straight away if it was a mistake.
+
+## Most sung
+
+Open the **Most sung** tab to see how often each song was sung in the last 3, 6 or 12 months, or all time, and when it was last sung. Songs already planned again are marked. Gold means a song was sung at more than one in four Sundays in that period, so it may be coming round too often. Tap a date to open that day.
 
 ## Lyrics
 
@@ -88,6 +96,7 @@ In the Firebase console, open **Firestore > Data > members**.
 |---|---|
 | `app.js` | The screens and buttons |
 | `music.js` | Dates, links, song matching and keys |
+| `keyfinder.js`, `keyworker.js` | Work out a key from the sound |
 | `lookup.js` | Requests to YouTube, Apple Music, Deezer, LRCLIB and GetSongBPM |
 | `youtube.js` | Reads playlists |
 | `store.js` | Saves and loads the shared data, and signs people in |

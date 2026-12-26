@@ -84,11 +84,11 @@ Request a free API key at https://getsongbpm.com/api, giving your page's address
 |---|---|---|
 | Song and artist | YouTube's title and channel, checked against Apple's catalogue | Marked "Check the name" |
 | Lyrics | LRCLIB, a community database | Called a match only if title, artist, version and length all agree. Otherwise "Close match, not certain" |
-| Original key | GetSongBPM, if set up | Marked "Original?" until someone confirms it. Otherwise it stays "not set" |
+| Original key | A 30-second clip from Apple Music or Deezer, analysed on the phone, and GetSongBPM if set up. Named by its 1 | Marked "Original?" until someone confirms it. "Not set" if sources disagree or the clip isn't clear |
 | Singer's key | Your team | |
 | Streaming links | Apple Music and Deezer, when the recording matches | Labelled "Search results" |
 
-No free source knows the key of every song, and none covers live or transposed versions reliably. The app never guesses one.
+The key found is that of the released recording. A live video can be in another key, and a song that changes key only gets one. Clips are held in memory while they are analysed and never saved.
 
 ## Lyrics and copyright
 
