@@ -955,7 +955,7 @@ async function drawAsk(message = "") {
   const done = () => { try { localStorage.setItem(ASKED, "1"); } catch { /* fine */ } };
   const later = h("button", { type: "button", class: "plain", onclick: () => { done(); hide(); } }, message ? "Close" : "Not now");
   const title = h("h2", { id: "ask-title" }, "Know when Sunday’s list is ready");
-  const why = h("p", {}, "Get a notification when every song for the next service has its singer’s key, so you can practise in the right key. You’ll also hear when songs are added.");
+  const why = h("p", {}, "Get a notification when every song for the next service has its singer’s key, so you can practise in the right key. You’ll also hear when songs are added or a key changes.");
   if (message) return box.replaceChildren(title, h("p", { role: "status" }, message), h("div", { class: "actions" }, later)), (box.hidden = false);
   if (now === "home-screen")
     box.replaceChildren(title, why, h("p", { class: "note" }, "On an iPhone, notifications only work in the installed app: tap Share, then Add to Home Screen, and open Sunday set from its new icon."), h("div", { class: "actions" }, later));
@@ -967,7 +967,7 @@ async function drawAsk(message = "") {
           ev.target.disabled = true;
           done();
           let ok = false;
-          try { ok = await notify.turnOn(false); } catch (e) { console.warn(e); }
+          try { ok = await notify.turnOn(true); } catch (e) { console.warn(e); }
           drawPhone();
           drawAsk(ok ? "Notifications are on. You’ll hear when Sunday’s list is ready." : "Notifications weren’t allowed. You can allow them later in this device’s settings, then turn them on at the bottom of the app.");
         } }, "Turn on notifications"),
