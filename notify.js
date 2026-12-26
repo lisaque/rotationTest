@@ -77,8 +77,24 @@ export function change(day, dayName, what, line) {
   clearTimeout(timer);
   timer = setTimeout(flush, WAIT);
 }
+/* The set is finished: every song has a singer's key. It waits as well, so a key that is still being
+   tried out isn't announced, and it replaces the smaller messages about that day. */
+const finished = new Map(); // day → { title, body }
+export function ready(day, message) {
+  if (!on) return;
+  finished.set(day, message);
+  clearTimeout(timer);
+  timer = setTimeout(flush, WAIT);
+}
+export const isReady = (day) => finished.has(day);
+export const notReady = (day) => finished.delete(day);
 export function flush() {
   clearTimeout(timer);
+  for (const [day, message] of finished) {
+    gathered.delete(day);
+    send({ kind: "ready", day, ...message }).catch((e) => console.warn(e));
+  }
+  finished.clear();
   for (const [day, g] of gathered) if (g.lines.size) send({ kind: "changes", day, title: `Changes for ${g.dayName}`, body: [...g.lines.values()].join(". ") }).catch((e) => console.warn(e));
   gathered.clear();
 }

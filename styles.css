@@ -216,3 +216,5 @@ button.del:hover:not(:disabled) { border-color: var(--bad); color: var(--bad); }
   .most img { width: 72px; }
   .most .count { grid-column: 2 / -1; justify-self: start; }
 }
+
+#keyed { flex-basis: 100%; }

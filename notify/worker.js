@@ -64,6 +64,7 @@ export default {
     let msg;
     try { msg = await request.json(); } catch { return answer(400, { error: "Unreadable message" }); }
     const note = { title: short(msg.title, 90), body: short(msg.body, 240), day: /^\d{4}-\d{2}-\d{2}$/.test(msg.day) ? msg.day : "" };
+    if (msg.kind === "ready" && note.day) note.tag = `ready-${note.day}`; // two at once show as one
     if (!note.title) return answer(400, { error: "No title" });
 
     const base = `https://firestore.googleapis.com/v1/projects/${env.FIREBASE_PROJECT}/databases/(default)/documents/devices`;
@@ -74,7 +75,7 @@ export default {
     const me = emailOf(token); // Firestore has just accepted this token, so its email is genuine
     const devices = ((await list.json()).documents || [])
       .map((d) => ({ id: d.name.split("/").pop(), email: d.fields?.email?.stringValue, all: d.fields?.all?.booleanValue === true, endpoint: d.fields?.endpoint?.stringValue || "", p256dh: d.fields?.p256dh?.stringValue || "", auth: d.fields?.auth?.stringValue || "" }))
-      .filter((d) => (msg.kind === "test" ? d.id === msg.device && d.email === me : d.email !== me && (d.all || msg.kind === "songs")))
+      .filter((d) => (msg.kind === "test" ? d.id === msg.device && d.email === me : d.email !== me && (d.all || msg.kind === "songs" || msg.kind === "ready")))
       .filter((d) => { try { const u = new URL(d.endpoint); return u.protocol === "https:" && PUSH_HOSTS.some((h) => h.test(u.hostname)); } catch { return false; } })
       .slice(0, MOST);
 

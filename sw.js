@@ -10,7 +10,7 @@ self.addEventListener("fetch", (e) => {
 self.addEventListener("push", (e) => {
   let n = {};
   try { n = e.data.json(); } catch { /* still show something: phones require it */ }
-  e.waitUntil(self.registration.showNotification(n.title || "The set has changed", { body: n.body || "", icon: "icons/icon-192.png", badge: "icons/badge.png", data: { day: n.day || "" } }));
+  e.waitUntil(self.registration.showNotification(n.title || "The set has changed", { body: n.body || "", icon: "icons/icon-192.png", badge: "icons/badge.png", data: { day: n.day || "" }, ...(n.tag ? { tag: String(n.tag), renotify: true } : {}) }));
 });
 self.addEventListener("notificationclick", (e) => {
   e.notification.close();

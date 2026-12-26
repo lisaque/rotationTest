@@ -34,6 +34,7 @@ test("new songs reach everyone but the sender, and never an unknown server", asy
   assert.ok(log.some((l) => l.startsWith("DELETE") && l.endsWith("/devices/gone")));
   assert.equal(res.headers.get("Access-Control-Allow-Origin"), "https://team.github.io");
 });
+test("a finished set reaches everyone but the sender", async () => assert.deepEqual((await call({ kind: "ready", title: "x", day: "2027-01-03" })).pushed.sort(), ["ada", "bo", "gone"]));
 test("other changes reach only people who asked for them", async () => assert.deepEqual((await call({ kind: "changes", title: "x" })).pushed.sort(), ["bo", "gone"]));
 test("a test goes only to the sender's own device", async () => {
   assert.deepEqual((await call({ kind: "test", title: "x", device: "mine" })).pushed, ["mine"]);

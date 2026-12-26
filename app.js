@@ -86,7 +86,7 @@ function choose(day) {
     watching = from + to;
     stopEntries();
     S.entries = []; S.loaded = false;
-    stopEntries = store.watchEntries(from, to, (list) => { S.entries = list.map((e) => ({ ...e, singerKey: m.parseKey(e.singerKey) })); S.loaded = true; draw(); findMissingKeys(); }, lost) || (() => {});
+    stopEntries = store.watchEntries(from, to, (list) => { S.entries = list.map((e) => ({ ...e, singerKey: m.parseKey(e.singerKey) })); S.loaded = true; draw(); findMissingKeys(); watchFinished(from, to); }, lost) || (() => {});
   }
   draw();
   drawPick();
@@ -293,6 +293,26 @@ function tellNew(day, ids) {
     .catch((e) => { console.warn(e); toast("Saved, but the team couldn’t be notified."); });
 }
 const tellChange = (day, what, line) => { if (day >= m.iso(new Date())) notify.change(day, dayName(day), what, line); };
+
+/* A set is finished once every song has a singer's key. Whoever completes it tells the team. */
+const wasFull = new Map(); // day → whether every song had a key when last seen
+const edited = new Map(); // day → when this person last changed it
+const full = (rows) => rows.length > 0 && rows.every((e) => e.singerKey);
+function watchFinished(from, to) {
+  const days = new Set([...S.entries.map((e) => e.date), ...wasFull.keys()]);
+  for (const day of days) {
+    if (day < from || day > to) continue; // another month: not loaded right now
+    const rows = ofDay(day);
+    const now = full(rows);
+    const before = wasFull.get(day);
+    wasFull.set(day, now);
+    if (!now) { notify.notReady(day); continue; }
+    // Your own change shows up at once, so an older one means someone else finished the set and tells the team.
+    const mine = before === false && Date.now() - (edited.get(day) || 0) < 2000;
+    if ((!mine && !notify.isReady(day)) || day < m.iso(new Date())) continue;
+    notify.ready(day, { title: `All keys are set for ${dayName(day)}`, body: rows.map((e) => `${songOf(e).title} in ${e.singerKey}${e.singer ? ` (${e.singer.replace(/@.*/, "")})` : ""}`).join(", ") });
+  }
+}
 
 /* ---------- correcting a song ---------- */
 function changeSong(id) {
@@ -631,6 +651,7 @@ function detail(e, song) {
   const setSinger = (singerKey) => {
     const singer = singerKey ? me : "";
     if (clipNow?.entry === e.id) { if (singerKey) retune(e, song, singerKey); else { stopClip(); draw(); } }
+    edited.set(e.date, Date.now());
     save(() => store.putEntry(e.id, { singer, singerKey }));
     if (singerKey) tellChange(e.date, `s${e.id}`, `${song.title}: ${[singer, `in ${singerKey}`].filter(Boolean).join(" ")}`);
     if (singer && singerKey) put({ lastKeys: { [singer]: singerKey } });
@@ -829,6 +850,7 @@ function grab(ev, id) {
 document.addEventListener("touchmove", (e) => { if (drag) e.preventDefault(); }, { passive: false });
 async function remove(e, song) {
   const { id, date, videoId, order, singer, singerKey } = e;
+  edited.set(date, Date.now()); // removing the last song without a key finishes the set too
   if (!(await save(() => store.removeEntry(id)))) return;
   tellChange(date, `rm${id}`, `${song.title} removed`);
   toast(`Removed ${song.title}`, { label: "Undo", run: async () => {
@@ -846,7 +868,9 @@ function showVideo(id, title) {
 function drawShare(rows) {
   if (!rows.length) return $("share").replaceChildren();
   const text = () => m.setAsText(`${weekday(m.fromIso(S.day))} ${long(m.fromIso(S.day))}`, rows.map((e) => ({ ...songOf(e), ...e })));
+  const keyed = rows.filter((e) => e.singerKey).length;
   $("share").replaceChildren(
+    h("p", { id: "keyed", class: "note" }, full(rows) ? "Every song has a singer’s key." : `${keyed} of ${rows.length} song${rows.length === 1 ? "" : "s"} ${keyed === 1 ? "has" : "have"} a singer’s key.`),
     h("button", { id: "copy-set", type: "button", onclick: () => copy(text(), "Set copied") }, "Copy the set"),
     h("a", { href: `https://wa.me/?text=${encodeURIComponent(text())}`, target: "_blank", rel: "noopener" }, "Send to WhatsApp"));
 }
@@ -944,9 +968,9 @@ async function drawPhone(message = "") {
     if (now === "home-screen") box.push(p("On an iPhone, install the app first. Then turn notifications on inside it."));
     if (now === "unable") box.push(p("This browser can’t receive them. Use Safari on iPhone, or Chrome on Android."));
     if (now === "blocked") box.push(p("Notifications are blocked. Allow them for Sunday set in this device’s settings, then reload."));
-    if (now === "off") box.push(p("Hear when someone adds songs or changes a key."), h("button", { id: "n-on", type: "button", class: "gold", onclick: act(() => notify.turnOn(true), "", "They weren’t turned on. Allow notifications when the phone asks.") }, "Turn on notifications"));
+    if (now === "off") box.push(p("Hear when someone adds songs or changes a key, and when a set is finished."), h("button", { id: "n-on", type: "button", class: "gold", onclick: act(() => notify.turnOn(true), "", "They weren’t turned on. Allow notifications when the phone asks.") }, "Turn on notifications"));
     if (now === "on") {
-      const pick = h("select", { id: "n-what", "aria-label": "Notify me about", onchange: () => save(() => notify.turnOn(pick.value === "all")) }, h("option", { value: "all" }, "New songs and other changes"), h("option", { value: "songs" }, "New songs only"));
+      const pick = h("select", { id: "n-what", "aria-label": "Notify me about", onchange: () => save(() => notify.turnOn(pick.value === "all")) }, h("option", { value: "all" }, "New songs and other changes"), h("option", { value: "songs" }, "New songs and finished sets only"));
       pick.value = notify.wantsAll() ? "all" : "songs";
       box.push(pick, h("div", { class: "actions" }, h("button", { id: "n-test", type: "button", onclick: act(async () => (await notify.test()).sent === 1, "Sent. It should appear within a few seconds.", "The test didn’t go through. Check the Worker’s settings.") }, "Send me a test"),
         h("button", { id: "n-off", type: "button", class: "plain", onclick: act(() => notify.turnOff(), "", "They couldn’t be turned off. Try again.") }, "Turn off")));
