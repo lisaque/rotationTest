@@ -32,7 +32,7 @@ You don't get messages about your own changes, or about services that are over. 
 5. **Set your key.** Whoever chooses the singer's key is saved as the singer, so there's no name to type. Use **− 1** and **+ 1** to try the next key down or up; each press plays the chord. The app shows how far it is from the original, and offers **Use my last key** when you've sung the song before.
 
 Keys are remembered. A confirmed original key stays with the song, and carries over when the same song is added from another video. A live or acoustic version doesn't count as the same, because it may be in another key.
-6. **Put the songs in order** with **Move up** and **Move down**.
+6. **Put the songs in order.** Drag a song with the mouse, or press and hold it with a finger and then drag. The **▲** and **▼** on each row work too.
 7. **Share it.** Press **Copy the set** or **Send to WhatsApp**.
 
 **Keys are named by their 1.** A song with only minor chords still takes the key of its 1: if it rests on Am, the key is C, and the app adds that it rests on Am, the 6.
