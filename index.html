@@ -2,7 +2,15 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" id="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<script>
+// Phones show the app a little smaller; each phone can choose its own size (the control at the bottom).
+try {
+  const phone = matchMedia("(pointer: coarse)").matches && Math.min(screen.width, screen.height) < 700;
+  const size = phone ? Number(localStorage.getItem("sunday-set-size")) || 0.85 : 1;
+  if (size !== 1) document.getElementById("viewport").content = `width=${Math.round(screen.width / size)}, initial-scale=${size}, viewport-fit=cover`;
+} catch { /* keep the normal size */ }
+</script>
 <meta name="robots" content="noindex">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <title>Sunday set | Solid Rock worship team</title>
@@ -58,6 +66,7 @@
 
 <footer class="foot">
   <p id="mode"></p>
+  <p id="size" class="size" hidden></p>
   <p>Lyrics from <a href="https://lrclib.net">LRCLIB</a>, song details from Apple Music and Deezer, listed keys from <a href="https://getsongbpm.com">GetSongBPM</a>.</p>
 </footer>
 <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>

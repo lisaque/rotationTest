@@ -978,6 +978,39 @@ function confirmEmail(me) {
       h("button", { type: "button", class: "plain", onclick: () => store.resendConfirmation().then(() => (note.textContent = "Sent again."), () => (note.textContent = "Wait a few minutes before asking again.")) }, "Send it again"), out()), note));
 }
 
+/* ---------- size on phones ---------- */
+// The page is drawn smaller or larger by the phone itself (see the script in index.html), so the
+// layout, dragging and everything else work as usual. Choosing a size reloads the page.
+const SIZES = [0.7, 0.75, 0.8, 0.85, 0.9, 1, 1.1, 1.2];
+function drawSize() {
+  const phone = matchMedia("(pointer: coarse)").matches && Math.min(screen.width, screen.height) < 700;
+  if (!phone) return;
+  let now = 0.85;
+  try { now = Number(localStorage.getItem("sunday-set-size")) || 0.85; } catch { /* default */ }
+  const i = Math.max(0, SIZES.indexOf(now));
+  const pick = (j) => { try { localStorage.setItem("sunday-set-size", String(SIZES[j])); } catch { return; } location.reload(); };
+  $("size").replaceChildren("Size on this phone ",
+    h("button", { type: "button", "aria-label": "Smaller", disabled: i === 0, onclick: () => pick(i - 1) }, "\u2212"),
+    h("strong", {}, `${Math.round(now * 100)}%`),
+    h("button", { type: "button", "aria-label": "Larger", disabled: i === SIZES.length - 1, onclick: () => pick(i + 1) }, "+"));
+  $("size").hidden = false;
+}
+drawSize();
+
+/* ---------- newer versions ---------- */
+// An installed app can stay open for days. When it comes back to the front, check whether a newer
+// version was published (any change to the site changes the page's ETag) and offer to load it.
+const published = async () => (await fetch("./", { method: "HEAD", cache: "no-cache" })).headers.get("etag");
+let running = null;
+published().then((v) => (running = v)).catch(() => {});
+document.addEventListener("visibilitychange", async () => {
+  if (document.hidden || !running) return;
+  try {
+    const now = await published();
+    if (now && now !== running) toast("A new version of the app is ready.", { label: "Update", run: () => location.reload() });
+  } catch { /* offline: try again next time */ }
+});
+
 /* ---------- start ---------- */
 function gate(title, text, button) {
   $("app").hidden = true; $("gate").hidden = false;
